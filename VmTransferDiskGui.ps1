@@ -244,6 +244,76 @@ function Show-ModuleMissingDialog {
     $state.Result
 }
 
+# ---------------------------------------------------------------- Hinweis nach dem Anhängen
+function Show-AttachedDialog([string]$VmName, $Owner) {
+    $step = {
+        param($n, $inner)
+        @"
+        <Grid Margin="0,0,0,10">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Width="24" Height="24" CornerRadius="12" Background="#2563EB" VerticalAlignment="Top" Margin="0,0,12,0">
+            <TextBlock Text="$n" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center">$inner</TextBlock>
+        </Grid>
+"@
+    }
+    $code = { param($t) "<Run FontFamily=`"Cascadia Mono, Consolas`" Background=`"#F1F5F9`" Text=`"$t`"/>" }
+    $steps = (& $step 1 "<Run Text=`"In der VM `"/>$(& $code 'diskmgmt.msc')<Run Text=`" öffnen (Datenträgerverwaltung).`"/>") +
+             (& $step 2 "<Run Text=`"Rechtsklick auf den neuen Datenträger (links, rot markiert) und `"/><Run FontWeight=`"SemiBold`" Text=`"Online`"/><Run Text=`" wählen.`"/>") +
+             (& $step 3 "<Run Text=`"Falls kein Laufwerksbuchstabe: Rechtsklick auf die Partition &gt; `"/><Run FontWeight=`"SemiBold`" Text=`"Laufwerkbuchstaben und -pfade ändern &gt; Hinzufügen`"/><Run Text=`".`"/>")
+    $vmXml = [Security.SecurityElement]::Escape($VmName)
+
+    $d = New-StyledWindow (@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VM Transfer Disk" Width="560" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="#F1F5F9"
+        FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A">
+  <Window.Resources>
+<!--STYLES-->
+  </Window.Resources>
+  <StackPanel>
+    <Border Padding="24,18">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+          <GradientStop Color="#1E3A8A" Offset="0"/>
+          <GradientStop Color="#2563EB" Offset="1"/>
+        </LinearGradientBrush>
+      </Border.Background>
+      <StackPanel Orientation="Horizontal">
+        <Border Width="36" Height="36" CornerRadius="18" Background="#16A34A" VerticalAlignment="Center" Margin="0,0,14,0">
+          <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <StackPanel>
+          <TextBlock Text="Transfer-Disk angehängt" FontSize="20" FontWeight="Bold" Foreground="White"/>
+          <TextBlock Text="VM: __VM__" Foreground="#BFDBFE"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource Card}" Margin="16">
+      <StackPanel>
+        <TextBlock TextWrapping="Wrap" Margin="0,0,0,14">
+          <Run FontWeight="SemiBold" Text="Wichtig:"/>
+          <Run Text="Windows Server schaltet neue Datenträger offline. So wird die Disk in der VM sichtbar:"/>
+        </TextBlock>
+__STEPS__
+        <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,4,0,0">
+          <TextBlock Text="Ein Neustart der VM ist nicht nötig." Foreground="#166534"/>
+        </Border>
+        <Button Name="BtnOk" Style="{StaticResource Primary}" Content="OK" HorizontalAlignment="Right" MinWidth="110" Margin="0,18,0,0" IsDefault="True"/>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</Window>
+'@).Replace('__VM__', $vmXml).Replace('__STEPS__', $steps)
+    $w = $d.Window
+    if ($Owner) { $w.Owner = $Owner } else { $w.WindowStartupLocation = 'CenterScreen' }
+    $d.Ui.BtnOk.Add_Click({ $w.Close() })
+    [void]$w.ShowDialog()
+}
+
 $useWmiMode = [bool]$UseWmi
 if (-not $useWmiMode -and -not (Get-Module -ListAvailable -Name Hyper-V)) {
     switch (Show-ModuleMissingDialog) {
@@ -533,17 +603,7 @@ $timer.Add_Tick({
         Receive-CoreOutput
         foreach ($e in $script:job.Streams.Error) { Write-Log "FEHLER: $e" }
         Write-Log '>>> Erfolgreich abgeschlossen.'
-        if ($script:lastAction -eq 'Attach') {
-            [Windows.MessageBox]::Show(
-                "Die Transfer-Disk hängt jetzt an der VM.`n`n" +
-                "WICHTIG: Windows Server schaltet neue Datenträger offline. In der VM:`n`n" +
-                "  1. diskmgmt.msc öffnen (Datenträgerverwaltung)`n" +
-                "  2. Rechtsklick auf den neuen Datenträger (links, rot markiert) > Online`n" +
-                "  3. Falls kein Laufwerksbuchstabe: Rechtsklick auf die Partition >`n" +
-                "     Laufwerkbuchstaben und -pfade ändern > Hinzufügen`n`n" +
-                "Ein Neustart der VM ist nicht nötig.",
-                'VM Transfer Disk', 'OK', 'Information') | Out-Null
-        }
+        if ($script:lastAction -eq 'Attach') { Show-AttachedDialog $script:lastVm $window }
     } catch {
         Receive-CoreOutput
         $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
@@ -611,6 +671,7 @@ $ui.BtnAttach.Add_Click({
     }
     Write-Log "=== Anhängen an '$(Get-SelectedVmName)' ==="
     $script:lastAction = 'Attach'
+    $script:lastVm = Get-SelectedVmName
     Start-Core @{
         VMName   = Get-SelectedVmName
         Source   = [string[]]@($ui.LstSources.Items)
