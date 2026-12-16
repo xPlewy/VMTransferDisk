@@ -33,7 +33,7 @@ Invoke-WebRequest https://github.com/xPlewy/VMTransferDisk/releases/latest/downl
 - Windows Server mit Desktopdarstellung oder Windows 10/11 (auf **Server Core** läuft die GUI nicht, dort `VmTransferDisk.ps1` nutzen)
 - Windows PowerShell 5.1 (ab Server 2016 immer vorhanden)
 
-Die Oberfläche ist standardmäßig auf **Englisch**. Der Umschalter **DE | EN** im Kopf stellt auf Deutsch um und merkt sich die Wahl.
+Die Oberfläche ist auf **Deutsch oder Englisch**. Sie folgt der Windows-Anzeigesprache; der Umschalter **DE | EN** im Kopf ändert sie und merkt sich die Wahl.
 
 ## Benutzung
 
@@ -60,7 +60,7 @@ Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
 
 Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepFile`, `-UseWmi`, `-Language de|en`.
 
-Fehlt das Hyper-V-Modul, wechselt das Skript automatisch in den Notbetrieb über WMI. Mit `-UseWmi` lässt sich der Notbetrieb erzwingen, z. B. zum Testen (`VmTransferDisk.exe -UseWmi` für die GUI). `-Language` legt die Sprache für einen Start fest (`VmTransferDisk.exe -Language de`).
+Fehlt das Hyper-V-Modul, wechselt das Skript automatisch in den Notbetrieb über WMI. Mit `-UseWmi` lässt sich der Notbetrieb erzwingen, z. B. zum Testen (`VmTransferDisk.exe -UseWmi` für die GUI). `-Language` legt die Sprache fest (`VmTransferDisk.exe -Language de`).
 
 ## Dateien
 

@@ -1,7 +1,7 @@
 ﻿<#
     UI smoke test for VmTransferDisk.exe, run by the build workflow on a Windows runner.
     Starts the EXE, reads the window texts with UI Automation and checks:
-      - default language = English
+      - default language = Windows display language (English on the runner)
       - -Language de / -Language en
       - the DE | EN toggle in the header switches live and is remembered for the next start
     Exits with code 1 if a check fails, so no release is created.
