@@ -55,6 +55,12 @@ jobs:
           name: VmTransferDisk
           path: VmTransferDisk.exe
 
+      # Starts the EXE and checks the window texts (languages, DE | EN toggle).
+      # If it fails, the job fails and no release is created.
+      - name: UI smoke test
+        shell: powershell
+        run: .\tests\Test-Ui.ps1
+
       - name: Create release (new version in VERSION)
         if: steps.ver.outputs.create == 'true'
         shell: powershell

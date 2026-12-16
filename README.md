@@ -33,7 +33,7 @@ Invoke-WebRequest https://github.com/xPlewy/VMTransferDisk/releases/latest/downl
 - Windows Server with Desktop Experience or Windows 10/11 (the GUI does not run on **Server Core**, use `VmTransferDisk.ps1` there)
 - Windows PowerShell 5.1 (always present from Windows Server 2016 on)
 
-The user interface is in **English or German**, depending on the Windows display language.
+The user interface is in **English or German**. It follows the Windows display language; the **DE | EN** switch in the header changes it and remembers the choice.
 
 ## Usage
 
@@ -72,6 +72,7 @@ Without the Hyper-V module the script switches to fallback mode via WMI automati
 | `Localization.psm1` | All texts in English and German |
 | `Build.ps1` | Builds `VmTransferDisk.exe` (PS2EXE, including the icon) |
 | `icon.ico` | Program icon |
+| `tests/Test-Ui.ps1` | UI smoke test, run by GitHub Actions after every build (no release if it fails) |
 
 ## Build it yourself
 

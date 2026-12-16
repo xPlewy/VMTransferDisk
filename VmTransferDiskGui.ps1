@@ -5,7 +5,8 @@
     Run directly:        right-click > "Run with PowerShell" (asks for admin rights)
     Build the EXE:       .\Build.ps1
     Test fallback mode:  VmTransferDisk.exe -UseWmi      (or .\VmTransferDiskGui.ps1 -UseWmi)
-    Force a language:    VmTransferDisk.exe -Language en (or de; default: Windows display language)
+    Force a language:    VmTransferDisk.exe -Language en (or de)
+                         Otherwise: language chosen in the header (DE | EN), else the Windows display language
 #>
 param(
     # Force fallback mode via WMI even if the Hyper-V module is present (for testing)
@@ -30,7 +31,8 @@ $LocScript     = $LocScript.TrimStart([char]0xFEFF)
 
 # Texts first, every window and message uses them
 New-Module -Name Localization -ScriptBlock ([scriptblock]::Create($LocScript)) | Import-Module -Global
-Set-UiLanguage $Language
+# Priority: -Language > language saved from the header toggle > Windows display language
+if ($Language) { Set-UiLanguage $Language } else { Set-UiLanguage (Get-SavedUiLanguage) }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
@@ -87,6 +89,13 @@ $Styles = @'
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="18,10"/>
+    </Style>
+    <Style x:Key="LangBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#BFDBFE"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="10,4"/>
     </Style>
     <Style x:Key="Danger" TargetType="Button" BasedOn="{StaticResource Primary}">
       <Setter Property="Background" Value="#DC2626"/>
@@ -450,7 +459,15 @@ $mainXaml = @'
           <GradientStop Color="#2563EB" Offset="1"/>
         </LinearGradientBrush>
       </Border.Background>
-      <StackPanel Orientation="Horizontal">
+      <DockPanel>
+        <Border DockPanel.Dock="Right" VerticalAlignment="Center" Background="#1E40AF" CornerRadius="8" Padding="3"
+                ToolTip="@@Main.LangTip@@">
+          <StackPanel Orientation="Horizontal">
+            <Button Name="BtnLangDe" Style="{StaticResource LangBtn}" Content="DE"/>
+            <Button Name="BtnLangEn" Style="{StaticResource LangBtn}" Content="EN" Margin="2,0,0,0"/>
+          </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal">
         <TextBlock Text="&#xE88E;" FontFamily="Segoe MDL2 Assets" FontSize="30" Foreground="White" VerticalAlignment="Center" Margin="0,0,14,0"/>
         <StackPanel>
           <TextBlock Text="VM Transfer Disk" FontSize="22" FontWeight="Bold" Foreground="White"/>
@@ -460,7 +477,8 @@ $mainXaml = @'
                 Margin="18,0,0,0" VerticalAlignment="Center" ToolTip="@@Main.WmiBadgeTip@@">
           <TextBlock Text="@@Main.WmiBadge@@" Foreground="White" FontWeight="Bold" FontSize="12"/>
         </Border>
-      </StackPanel>
+        </StackPanel>
+      </DockPanel>
     </Border>
 
     <Grid Grid.Row="1" Margin="16">
@@ -578,7 +596,9 @@ $mainXaml = @'
   </Grid>
 </Window>
 '@
-[xml]$xaml = (Expand-UiText $mainXaml).Replace('<!--STYLES-->', $Styles)
+# Texts of the main window are DynamicResources (L_<key>), so the language can be switched live
+$mainXaml = [regex]::Replace($mainXaml, '@@([\w.]+)@@', { param($m) '{DynamicResource L_' + $m.Groups[1].Value.Replace('.', '_') + '}' })
+[xml]$xaml = $mainXaml.Replace('<!--STYLES-->', $Styles)
 
 $window = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($xaml))
 # Window/taskbar icon from the EXE (only when started as EXE)
@@ -596,6 +616,26 @@ $ui = @{}
 $xaml.SelectNodes('//*[@Name]') | ForEach-Object { $ui[$_.Name] = $window.FindName($_.Name) }
 # ---------------------------------------------------------------- Helpers
 $script:busy = $false
+
+function Update-WindowTexts {
+    foreach ($k in Get-UiTextKeys) { $window.Resources['L_' + $k.Replace('.', '_')] = T $k }
+}
+
+function Set-LanguageButtons {
+    foreach ($b in @(@{ Btn = $ui.BtnLangDe; Lang = 'de' }, @{ Btn = $ui.BtnLangEn; Lang = 'en' })) {
+        $on = $b.Lang -eq (Get-UiLanguage)
+        $b.Btn.Background = & $brush $(if ($on) { '#FFFFFF' } else { '#00FFFFFF' })
+        $b.Btn.Foreground = & $brush $(if ($on) { '#1E3A8A' } else { '#BFDBFE' })
+    }
+}
+
+function Switch-UiLanguage([string]$Lang) {
+    Set-UiLanguage $Lang
+    Save-UiLanguage $Lang
+    Update-WindowTexts
+    Set-LanguageButtons
+    Update-Status
+}
 
 function Write-Log([string]$msg) {
     $line = "[{0:HH:mm:ss}] {1}`r`n" -f (Get-Date), $msg
@@ -721,6 +761,8 @@ $ui.CmbVm.Add_SelectionChanged({
     Update-Status
 })
 $ui.TxtPath.Add_LostFocus({ Update-Status })
+$ui.BtnLangDe.Add_Click({ Switch-UiLanguage 'de' })
+$ui.BtnLangEn.Add_Click({ Switch-UiLanguage 'en' })
 $ui.BtnRefresh.Add_Click({ Update-VmList; Update-Status })
 
 $ui.BtnAddFolder.Add_Click({
@@ -808,6 +850,8 @@ $window.Add_Closing({
 })
 
 # ---------------------------------------------------------------- Start
+Update-WindowTexts
+Set-LanguageButtons
 if ($useWmiMode) {
     $ui.BadgeWmi.Visibility = 'Visible'
     Write-Log (T 'Log.WmiActive')

@@ -2,6 +2,7 @@
     UI texts for VM Transfer Disk in English and German.
     The language follows the Windows display language (German -> de, everything else -> en)
     and can be forced with Set-UiLanguage (parameter -Language of the GUI and the script).
+    The GUI also remembers the language chosen in its header (Save-UiLanguage, per user in the registry).
 
     T 'Key' [args]       -> text, {0} {1} ... are filled with args
     Expand-UiText $xaml  -> replaces @@Key@@ in XAML with the XML-escaped text
@@ -32,6 +33,7 @@ $script:Strings = @{
         'Main.CopyBack'      = 'Afterwards copy the contents back to:'
         'Main.KeepFile'      = 'Keep VHDX file (do not delete)'
         'Main.Log'           = 'Log'
+        'Main.LangTip'       = 'Language'
         'Status.Attached'    = 'Transfer disk is attached to the VM ({0} {1}:{2})'
         'Status.Exists'      = 'VHDX file exists but is not attached'
         'Status.None'        = 'No transfer disk'
@@ -167,6 +169,7 @@ $script:Strings = @{
         'Main.CopyBack'      = 'Inhalt danach zurückkopieren nach:'
         'Main.KeepFile'      = 'VHDX-Datei behalten (nicht löschen)'
         'Main.Log'           = 'Protokoll'
+        'Main.LangTip'       = 'Sprache'
         'Status.Attached'    = 'Transfer-Disk ist an die VM angehängt ({0} {1}:{2})'
         'Status.Exists'      = 'VHDX-Datei existiert, ist aber nicht angehängt'
         'Status.None'        = 'Keine Transfer-Disk vorhanden'
@@ -287,6 +290,22 @@ function Set-UiLanguage([string]$Language) {
 
 function Get-UiLanguage { $script:Lang }
 
+function Get-UiTextKeys { @($script:Strings.en.Keys) }
+
+# Language chosen in the GUI, stored per user
+$script:RegPath = 'HKCU:\Software\VMTransferDisk'
+
+function Get-SavedUiLanguage {
+    try { (Get-ItemProperty -Path $script:RegPath -Name Language -ErrorAction Stop).Language } catch { $null }
+}
+
+function Save-UiLanguage([string]$Language) {
+    try {
+        if (-not (Test-Path $script:RegPath)) { New-Item -Path $script:RegPath | Out-Null }
+        Set-ItemProperty -Path $script:RegPath -Name Language -Value $Language
+    } catch { }
+}
+
 function T([string]$Key) {
     $s = $script:Strings[$script:Lang][$Key]
     if ($null -eq $s) { $s = $script:Strings.en[$Key] }
@@ -298,4 +317,4 @@ function Expand-UiText([string]$Xaml) {
     [regex]::Replace($Xaml, '@@([\w.]+)@@', { param($m) [Security.SecurityElement]::Escape((T $m.Groups[1].Value)) })
 }
 
-Export-ModuleMember -Function Set-UiLanguage, Get-UiLanguage, T, Expand-UiText
+Export-ModuleMember -Function Set-UiLanguage, Get-UiLanguage, Get-UiTextKeys, Get-SavedUiLanguage, Save-UiLanguage, T, Expand-UiText
