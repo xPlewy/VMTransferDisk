@@ -8,6 +8,13 @@ Ein virtueller USB-Stick für Hyper-V: Das Tool legt eine temporäre VHDX an, ko
 
 Die fertige `VmTransferDisk.exe` liegt unter **[Releases](../../releases)**. Sie braucht keine weiteren Dateien.
 
+Ohne Warnung von Windows direkt per PowerShell auf den Server laden:
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+Invoke-WebRequest https://github.com/xPlewy/VMTransferDisk/releases/latest/download/VmTransferDisk.exe -OutFile VmTransferDisk.exe
+```
+
 ## Voraussetzungen
 
 - Start direkt auf dem **Hyper-V-Host**, mit Adminrechten (die EXE fragt selbst danach)
@@ -70,5 +77,8 @@ Ein von Hand angelegtes Release bekommt die EXE ebenfalls automatisch angehängt
 ## Hinweise
 
 - Mit PS2EXE gebaute EXE-Dateien werden von Virenscannern manchmal fälschlich gemeldet.
-- Heruntergeladene EXE ggf. freigeben: Rechtsklick > Eigenschaften > **Zulassen**.
+- **„Der Computer wurde durch Windows geschützt“ (SmartScreen):** Kommt bei EXE-Dateien aus dem Internet, die nicht digital signiert sind. Vermeiden lässt sich das so:
+  - Vor dem ersten Start: Rechtsklick auf die EXE > Eigenschaften > **Zulassen** anhaken > OK. Oder per PowerShell: `Unblock-File .\VmTransferDisk.exe`
+  - Die EXE per PowerShell herunterladen (Befehl oben unter „Download“) oder über eine Netzwerkfreigabe verteilen. Dann bekommt sie keine Internet-Markierung, und die Warnung erscheint gar nicht.
+  - Dauerhaft für alle Downloads nur mit einem Code-Signing-Zertifikat (kostenpflichtig).
 - Im Hyper-V-Cluster zeigt das Tool nur die VMs des Knotens, auf dem es läuft.

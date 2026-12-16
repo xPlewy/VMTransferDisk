@@ -21,18 +21,6 @@ $BackendScript = $BackendScript.TrimStart([char]0xFEFF)
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
-# ---------------------------------------------------------------- Admin / Hyper-V prüfen
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    if ($PSCommandPath) {
-        $wmiArg = if ($UseWmi) { ' -UseWmi' } else { '' }
-        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`"$wmiArg"
-    } else {
-        [Windows.MessageBox]::Show('Bitte als Administrator starten.', 'VM Transfer Disk', 'OK', 'Warning') | Out-Null
-    }
-    return
-}
 # ---------------------------------------------------------------- Gemeinsames Design (Hauptfenster + Dialog)
 $Styles = @'
     <Style x:Key="Card" TargetType="Border">
@@ -102,6 +90,99 @@ function New-StyledWindow([string]$Xaml) {
     @{ Window = $w; Ui = $named }
 }
 
+# ---------------------------------------------------------------- Meldungen im Programmdesign
+# Gibt $true zurück bei OK bzw. Ja, sonst $false
+function Show-StyledMessage {
+    param(
+        [string]$Title,
+        [string]$Message,
+        [ValidateSet('Info', 'Warning', 'Error', 'Question')][string]$Kind = 'Info',
+        [string]$YesText = 'Ja',
+        [string]$NoText = 'Abbrechen',
+        [switch]$Danger,
+        $Owner
+    )
+    $look = @{
+        Info     = @{ Sign = 'i'; Color = '#0EA5E9' }
+        Warning  = @{ Sign = '!'; Color = '#F59E0B' }
+        Error    = @{ Sign = [string][char]0x00D7; Color = '#DC2626' }
+        Question = @{ Sign = '?'; Color = '#0EA5E9' }
+    }[$Kind]
+
+    $d = New-StyledWindow @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VM Transfer Disk" Width="500" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="#F1F5F9" ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A">
+  <Window.Resources>
+<!--STYLES-->
+  </Window.Resources>
+  <StackPanel>
+    <Border Padding="24,16">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+          <GradientStop Color="#1E3A8A" Offset="0"/>
+          <GradientStop Color="#2563EB" Offset="1"/>
+        </LinearGradientBrush>
+      </Border.Background>
+      <StackPanel Orientation="Horizontal">
+        <Border Name="Circle" Width="34" Height="34" CornerRadius="17" VerticalAlignment="Center" Margin="0,0,14,0">
+          <TextBlock Name="TxtSign" FontSize="20" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Name="TxtTitle" FontSize="18" FontWeight="Bold" Foreground="White" TextWrapping="Wrap" MaxWidth="400"/>
+          <TextBlock Text="VM Transfer Disk" Foreground="#BFDBFE"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Card}" Margin="16">
+      <StackPanel>
+        <TextBlock Name="TxtMsg" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+          <Button Name="BtnNo" Style="{StaticResource Btn}" Visibility="Collapsed" IsCancel="True" Margin="0,0,8,0"/>
+          <Button Name="BtnYes" Style="{StaticResource Primary}" MinWidth="100" IsDefault="True"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</Window>
+'@
+    $w = $d.Window; $mui = $d.Ui
+    $mui.Circle.Background = & $brush $look.Color
+    $mui.TxtSign.Text = $look.Sign
+    $mui.TxtTitle.Text = $Title
+    $mui.TxtMsg.Text = $Message
+    if ($Kind -eq 'Question') {
+        $mui.BtnYes.Content = $YesText
+        $mui.BtnNo.Content = $NoText
+        $mui.BtnNo.Visibility = 'Visible'
+    } else {
+        $mui.BtnYes.Content = 'OK'
+        $mui.BtnYes.IsCancel = $true
+    }
+    if ($Danger) { $mui.BtnYes.Background = & $brush '#DC2626' }
+    if ($Owner -and $Owner.IsVisible) { $w.Owner = $Owner } else { $w.WindowStartupLocation = 'CenterScreen'; $w.ShowInTaskbar = $true }
+
+    $result = @{ Yes = $false }
+    $mui.BtnYes.Add_Click({ $result.Yes = $true; $w.Close() })
+    $mui.BtnNo.Add_Click({ $w.Close() })
+    [void]$w.ShowDialog()
+    $result.Yes
+}
+
+# ---------------------------------------------------------------- Adminrechte prüfen
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    if ($PSCommandPath) {
+        $wmiArg = if ($UseWmi) { ' -UseWmi' } else { '' }
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`"$wmiArg"
+    } else {
+        Show-StyledMessage -Title 'Adminrechte nötig' -Kind Warning -Message 'Bitte VM Transfer Disk als Administrator starten (Rechtsklick > Als Administrator ausführen).' | Out-Null
+    }
+    return
+}
 # ---------------------------------------------------------------- Hyper-V-Modul fehlt? -> Auswahl
 # Ergebnis: 'Cmdlets' (normal), 'WMI' (Notbetrieb) oder $null (beenden)
 function Show-ModuleMissingDialog {
@@ -328,7 +409,7 @@ try {
     New-Module -Name HyperVBackend -ScriptBlock ([scriptblock]::Create($BackendScript)) | Import-Module -Global
     Initialize-HvBackend -Wmi:$useWmiMode
 } catch {
-    [Windows.MessageBox]::Show("Hyper-V konnte nicht angesprochen werden:`n`n$($_.Exception.Message)", 'VM Transfer Disk', 'OK', 'Error') | Out-Null
+    Show-StyledMessage -Title 'Hyper-V nicht erreichbar' -Kind Error -Message $_.Exception.Message | Out-Null
     return
 }
 
@@ -608,7 +689,7 @@ $timer.Add_Tick({
         Receive-CoreOutput
         $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
         Write-Log "FEHLER: $($ex.Message)"
-        [Windows.MessageBox]::Show($ex.Message, 'VM Transfer Disk', 'OK', 'Error') | Out-Null
+        Show-StyledMessage -Title 'Vorgang fehlgeschlagen' -Kind Error -Message $ex.Message -Owner $window | Out-Null
     } finally {
         $script:job.Dispose()
         $script:rs.Dispose()
@@ -661,12 +742,12 @@ $ui.BtnBrowseBack.Add_Click({
 
 $ui.BtnAttach.Add_Click({
     if ($ui.LstSources.Items.Count -eq 0) {
-        [Windows.MessageBox]::Show('Bitte zuerst Ordner oder Dateien hinzufügen.', 'VM Transfer Disk', 'OK', 'Information') | Out-Null
+        Show-StyledMessage -Title 'Keine Daten ausgewählt' -Kind Info -Owner $window -Message 'Bitte zuerst Ordner oder Dateien hinzufügen (Knopf oder Drag & Drop).' | Out-Null
         return
     }
     $size = 0
     if (-not $ui.ChkAutoSize.IsChecked -and -not [int]::TryParse($ui.TxtSize.Text, [ref]$size)) {
-        [Windows.MessageBox]::Show('Größe in GB muss eine ganze Zahl sein.', 'VM Transfer Disk', 'OK', 'Warning') | Out-Null
+        Show-StyledMessage -Title 'Ungültige Größe' -Kind Warning -Owner $window -Message 'Die Größe in GB muss eine ganze Zahl sein, z. B. 10.' | Out-Null
         return
     }
     Write-Log "=== Anhängen an '$(Get-SelectedVmName)' ==="
@@ -685,14 +766,17 @@ $ui.BtnDetach.Add_Click({
     $p = @{ VMName = Get-SelectedVmName; Detach = $true; VhdxPath = $ui.TxtPath.Text.Trim() }
     if ($ui.ChkCopyBack.IsChecked) {
         if (-not $ui.TxtCopyBack.Text.Trim()) {
-            [Windows.MessageBox]::Show('Bitte einen Zielordner zum Zurückkopieren angeben.', 'VM Transfer Disk', 'OK', 'Information') | Out-Null
+            Show-StyledMessage -Title 'Zielordner fehlt' -Kind Info -Owner $window -Message 'Bitte einen Zielordner angeben, in den der Inhalt zurückkopiert werden soll.' | Out-Null
             return
         }
         $p.CopyBackTo = $ui.TxtCopyBack.Text.Trim()
     }
     if ($ui.ChkKeep.IsChecked) { $p.KeepFile = $true }
-    $msg = "Transfer-Disk von '$($p.VMName)' abhängen" + $(if ($p.KeepFile) { '?' } else { ' und die VHDX löschen?' })
-    if ([Windows.MessageBox]::Show($msg, 'VM Transfer Disk', 'YesNo', 'Question') -ne 'Yes') { return }
+    $msg = "Die Transfer-Disk wird von '$($p.VMName)' abgehängt" +
+           $(if ($p.CopyBackTo) { ", der Inhalt nach $($p.CopyBackTo) kopiert" } else { '' }) +
+           $(if ($p.KeepFile) { '.' } else { ' und die VHDX-Datei gelöscht.' }) +
+           "`n`nVorher in der VM alle Dateien auf dem Laufwerk schließen."
+    if (-not (Show-StyledMessage -Title 'Transfer-Disk abhängen?' -Kind Question -Message $msg -YesText 'Abhängen' -Danger -Owner $window)) { return }
     Write-Log "=== Abhängen von '$($p.VMName)' ==="
     $script:lastAction = 'Detach'
     Start-Core $p
@@ -701,7 +785,7 @@ $ui.BtnDetach.Add_Click({
 $window.Add_Closing({
     param($s, $e)
     if ($script:busy) {
-        [Windows.MessageBox]::Show('Es läuft noch ein Vorgang. Bitte warten, bis er fertig ist.', 'VM Transfer Disk', 'OK', 'Warning') | Out-Null
+        Show-StyledMessage -Title 'Vorgang läuft noch' -Kind Warning -Owner $window -Message 'Bitte warten, bis der aktuelle Vorgang fertig ist. Danach lässt sich das Programm schließen.' | Out-Null
         $e.Cancel = $true
     }
 })
