@@ -97,3 +97,7 @@ Ein von Hand angelegtes Release bekommt die EXE ebenfalls automatisch angehängt
   - Die EXE per PowerShell herunterladen (Befehl oben unter „Download“) oder über eine Netzwerkfreigabe verteilen. Dann bekommt sie keine Internet-Markierung, und die Warnung erscheint gar nicht.
   - Dauerhaft für alle Downloads nur mit einem Code-Signing-Zertifikat (kostenpflichtig).
 - Im Hyper-V-Cluster zeigt das Tool nur die VMs des Knotens, auf dem es läuft.
+
+## Lizenz
+
+[MIT](LICENSE) © xPlewy

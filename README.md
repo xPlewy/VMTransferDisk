@@ -97,3 +97,7 @@ A release created by hand also gets the EXE attached automatically.
   - Download the EXE with PowerShell (command above under "Download") or distribute it via a network share. Then it has no internet mark and the warning does not appear at all.
   - Permanently for every download only with a code signing certificate (paid).
 - In a Hyper-V cluster the tool only shows the VMs of the node it runs on.
+
+## License
+
+[MIT](LICENSE) © xPlewy
