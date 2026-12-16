@@ -1,8 +1,12 @@
 name: Build EXE
 
+# - Push auf main:      EXE bauen, als Artefakt speichern (zum Testen)
+# - Tag v* pushen:      EXE mit dieser Version bauen und Release automatisch anlegen
+# - Release von Hand:   EXE bauen und an das Release anhängen
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
   release:
     types: [published]
@@ -13,6 +17,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      VERSION: ${{ github.event.release.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +30,7 @@ jobs:
 
       - name: EXE bauen
         shell: powershell
-        run: .\Build.ps1
+        run: .\Build.ps1 -Version "$env:VERSION"
 
       - name: EXE als Artefakt speichern
         uses: actions/upload-artifact@v4
@@ -32,9 +38,16 @@ jobs:
           name: VmTransferDisk
           path: VmTransferDisk.exe
 
-      - name: EXE an Release anhaengen
+      - name: Release anlegen (Tag-Push)
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:VERSION" VmTransferDisk.exe --title "VM Transfer Disk $env:VERSION" --generate-notes
+
+      - name: EXE an Release anhängen (Release von Hand)
         if: github.event_name == 'release'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" VmTransferDisk.exe --clobber
+        run: gh release upload "$env:VERSION" VmTransferDisk.exe --clobber

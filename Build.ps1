@@ -2,9 +2,18 @@
     Baut VmTransferDisk.exe: GUI + Kernskript in eine einzelne EXE (via PS2EXE).
     Optional: icon.ico neben dieses Skript legen, dann bekommt die EXE das Icon.
 
-    Ausführen:  powershell -ExecutionPolicy Bypass -File .\Build.ps1
+    Ausführen:  powershell -ExecutionPolicy Bypass -File .\Build.ps1 [-Version v1.2.0]
 #>
+param(
+    # Versionsnummer für die EXE, z. B. "v1.2.0" oder "1.2.0" (leer = 0.0.0.0, Testbuild)
+    [string]$Version
+)
 $ErrorActionPreference = 'Stop'
+
+$parts = @(($Version.Trim().TrimStart('v', 'V') -split '\.') | Where-Object { $_ -ne '' })
+while ($parts.Count -lt 4) { $parts += '0' }
+$fileVersion = $parts[0..3] -join '.'
+if (-not ($fileVersion -as [version])) { throw "Ungültige Version '$Version'. Erwartet z. B. v1.2.0" }
 
 # Eingebautes Icon (USB-Stick, 16-256 px)
 $IconBase64 = @'
@@ -288,7 +297,7 @@ $opt = @{
     title        = 'VM Transfer Disk'
     product      = 'VM Transfer Disk'
     description  = 'Virtueller USB-Stick fuer Hyper-V-VMs'
-    version      = '1.0.0.0'
+    version      = $fileVersion
 }
 # Icon: eigene icon.ico neben Build.ps1 hat Vorrang, sonst das eingebaute USB-Stick-Icon
 $icon = Join-Path $here 'icon.ico'
@@ -305,4 +314,4 @@ try {
     Remove-Item $tmp -ErrorAction SilentlyContinue
     if ($tmpIcon) { Remove-Item $tmpIcon -ErrorAction SilentlyContinue }
 }
-Write-Host "Fertig: $($opt.outputFile)" -ForegroundColor Green
+Write-Host "Fertig: $($opt.outputFile) (Version $fileVersion)" -ForegroundColor Green

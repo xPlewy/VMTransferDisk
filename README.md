@@ -52,10 +52,22 @@ Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepF
 ## Selbst bauen
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\Build.ps1
+powershell -ExecutionPolicy Bypass -File .\Build.ps1 -Version v1.1.0
 ```
 
-Die EXE wird außerdem bei jedem Push von GitHub Actions gebaut. Beim Veröffentlichen eines Releases wird sie automatisch an das Release angehängt.
+## Neue Version veröffentlichen
+
+GitHub Actions baut die EXE automatisch:
+
+- **Push auf `main`:** EXE wird gebaut und liegt beim Lauf unter „Artifacts“ (zum Testen).
+- **Tag `v*` pushen** (z. B. `v1.1.0`): EXE wird mit dieser Versionsnummer gebaut und ein Release wird automatisch angelegt.
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+Ein von Hand angelegtes Release bekommt die EXE ebenfalls automatisch angehängt.
 
 ## Hinweise
 
