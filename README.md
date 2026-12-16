@@ -33,7 +33,7 @@ Invoke-WebRequest https://github.com/xPlewy/VMTransferDisk/releases/latest/downl
 - Windows Server with Desktop Experience or Windows 10/11 (the GUI does not run on **Server Core**, use `VmTransferDisk.ps1` there)
 - Windows PowerShell 5.1 (always present from Windows Server 2016 on)
 
-The user interface is in **English or German**. It follows the Windows display language; the **DE | EN** switch in the header changes it and remembers the choice.
+The user interface is in **English** by default. The **DE | EN** switch in the header changes it to German and remembers the choice.
 
 ## Usage
 
@@ -60,7 +60,7 @@ Close all files on the drive inside the VM before detaching.
 
 More parameters: `-SizeGB` (otherwise automatic), `-Label`, `-VhdxPath`, `-KeepFile`, `-UseWmi`, `-Language de|en`.
 
-Without the Hyper-V module the script switches to fallback mode via WMI automatically. `-UseWmi` forces the fallback mode, e.g. for testing (`VmTransferDisk.exe -UseWmi` for the GUI). `-Language` overrides the display language (`VmTransferDisk.exe -Language en`).
+Without the Hyper-V module the script switches to fallback mode via WMI automatically. `-UseWmi` forces the fallback mode, e.g. for testing (`VmTransferDisk.exe -UseWmi` for the GUI). `-Language` sets the display language for one start (`VmTransferDisk.exe -Language de`).
 
 ## Files
 

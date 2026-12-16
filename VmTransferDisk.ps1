@@ -24,7 +24,7 @@
 
 .NOTES
     If the Hyper-V PowerShell module is missing, the script switches to fallback mode via WMI.
-    -UseWmi forces the fallback mode (for testing). -Language de|en overrides the display language.
+    -UseWmi forces the fallback mode (for testing). -Language de|en sets the display language (default: English).
     Needs HyperVBackend.psm1 and Localization.psm1 in the same folder.
 #>
 #Requires -RunAsAdministrator
@@ -57,7 +57,7 @@ param(
     # Force fallback mode via WMI (otherwise used automatically when the Hyper-V module is missing)
     [switch]$UseWmi,
 
-    # Display language: de or en (default: Windows display language)
+    # Display language: de or en (default: English)
     [ValidateSet('', 'de', 'en')]
     [string]$Language = ''
 )

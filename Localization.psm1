@@ -1,14 +1,14 @@
 ﻿<#
     UI texts for VM Transfer Disk in English and German.
-    The language follows the Windows display language (German -> de, everything else -> en)
-    and can be forced with Set-UiLanguage (parameter -Language of the GUI and the script).
+    Default language is English. German (or English) can be chosen with Set-UiLanguage
+    (parameter -Language of the GUI and the script).
     The GUI also remembers the language chosen in its header (Save-UiLanguage, per user in the registry).
 
     T 'Key' [args]       -> text, {0} {1} ... are filled with args
     Expand-UiText $xaml  -> replaces @@Key@@ in XAML with the XML-escaped text
 #>
 
-$script:Lang = if ([Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'de') { 'de' } else { 'en' }
+$script:Lang = 'en'
 
 $script:Strings = @{
     en = @{

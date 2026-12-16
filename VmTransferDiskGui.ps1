@@ -6,13 +6,13 @@
     Build the EXE:       .\Build.ps1
     Test fallback mode:  VmTransferDisk.exe -UseWmi      (or .\VmTransferDiskGui.ps1 -UseWmi)
     Force a language:    VmTransferDisk.exe -Language en (or de)
-                         Otherwise: language chosen in the header (DE | EN), else the Windows display language
+                         Otherwise: language chosen in the header (DE | EN), else English
 #>
 param(
     # Force fallback mode via WMI even if the Hyper-V module is present (for testing)
     [switch]$UseWmi,
 
-    # Display language: de or en (default: Windows display language)
+    # Display language: de or en (default: saved choice from the header, else English)
     [ValidateSet('', 'de', 'en')]
     [string]$Language = ''
 )
@@ -31,7 +31,7 @@ $LocScript     = $LocScript.TrimStart([char]0xFEFF)
 
 # Texts first, every window and message uses them
 New-Module -Name Localization -ScriptBlock ([scriptblock]::Create($LocScript)) | Import-Module -Global
-# Priority: -Language > language saved from the header toggle > Windows display language
+# Priority: -Language > language saved from the header toggle > English
 if ($Language) { Set-UiLanguage $Language } else { Set-UiLanguage (Get-SavedUiLanguage) }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
