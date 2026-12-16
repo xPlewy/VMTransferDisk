@@ -25,7 +25,15 @@ if (-not $isAdmin) {
     return
 }
 if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
-    [Windows.MessageBox]::Show('Das Hyper-V-PowerShell-Modul ist nicht installiert.', 'VM Transfer Disk', 'OK', 'Error') | Out-Null
+    [Windows.MessageBox]::Show(
+        "Das Hyper-V-PowerShell-Modul ist nicht installiert.`n`n" +
+        "Nachinstallieren (PowerShell als Administrator):`n`n" +
+        "  Windows Server:`n" +
+        "  Install-WindowsFeature RSAT-Hyper-V-Tools`n`n" +
+        "  Windows 10/11:`n" +
+        "  Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell`n`n" +
+        "Das Programm muss direkt auf dem Hyper-V-Host laufen.",
+        'VM Transfer Disk', 'OK', 'Error') | Out-Null
     return
 }
 

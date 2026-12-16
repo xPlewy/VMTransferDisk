@@ -11,7 +11,7 @@ Die fertige `VmTransferDisk.exe` liegt unter **[Releases](../../releases)**. Sie
 ## Voraussetzungen
 
 - Start direkt auf dem **Hyper-V-Host**, mit Adminrechten (die EXE fragt selbst danach)
-- Hyper-V-PowerShell-Modul: `Install-WindowsFeature RSAT-Hyper-V-Tools`
+- Hyper-V-PowerShell-Modul (bei der Hyper-V-Rolle normalerweise dabei). Falls es fehlt: `Install-WindowsFeature RSAT-Hyper-V-Tools` (Server) bzw. `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell` (Windows 10/11)
 - Windows Server mit Desktopdarstellung (auf **Server Core** läuft die GUI nicht, dort `VmTransferDisk.ps1` nutzen)
 - Windows PowerShell 5.1 (ab Server 2016 immer vorhanden)
 

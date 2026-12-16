@@ -23,7 +23,6 @@
     .\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\Logs\SRV01
 #>
 #Requires -RunAsAdministrator
-#Requires -Modules Hyper-V
 [CmdletBinding(DefaultParameterSetName = 'Attach')]
 param(
     [Parameter(Mandatory)]
@@ -52,6 +51,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+if (-not (Get-Module -ListAvailable -Name Hyper-V)) {
+    throw ("Das Hyper-V-PowerShell-Modul ist nicht installiert. Nachinstallieren:`n" +
+           "  Windows Server: Install-WindowsFeature RSAT-Hyper-V-Tools`n" +
+           "  Windows 10/11:  Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell")
+}
 
 $vm = Get-VM -Name $VMName
 if (-not $VhdxPath) {
