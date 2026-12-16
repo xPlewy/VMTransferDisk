@@ -1,27 +1,40 @@
 ﻿<#
     VM Transfer Disk – GUI
-    Oberfläche für VmTransferDisk.ps1 ("virtueller USB-Stick" für Hyper-V-VMs).
+    User interface for VmTransferDisk.ps1 ("virtual USB stick" for Hyper-V VMs).
 
-    Direkt starten:  Rechtsklick > "Mit PowerShell ausführen" (fordert Adminrechte an)
-    Als EXE bauen:   .\Build.ps1
-    Notbetrieb testen: VmTransferDisk.exe -UseWmi  (bzw. .\VmTransferDiskGui.ps1 -UseWmi)
+    Run directly:        right-click > "Run with PowerShell" (asks for admin rights)
+    Build the EXE:       .\Build.ps1
+    Test fallback mode:  VmTransferDisk.exe -UseWmi      (or .\VmTransferDiskGui.ps1 -UseWmi)
+    Force a language:    VmTransferDisk.exe -Language en (or de; default: Windows display language)
 #>
 param(
-    # Notbetrieb über WMI erzwingen, auch wenn das Hyper-V-Modul da ist (zum Testen)
-    [switch]$UseWmi
+    # Force fallback mode via WMI even if the Hyper-V module is present (for testing)
+    [switch]$UseWmi,
+
+    # Display language: de or en (default: Windows display language)
+    [ValidateSet('', 'de', 'en')]
+    [string]$Language = ''
 )
 
-# Beim EXE-Build werden hier VmTransferDisk.ps1 und HyperVBackend.psm1 eingebettet (siehe Build.ps1)
+# When building the EXE, VmTransferDisk.ps1, HyperVBackend.psm1 and Localization.psm1 are embedded here (see Build.ps1)
 # <<CORE-EMBED>>
 # <<BACKEND-EMBED>>
-if (-not $CoreScript)    { $CoreScript    = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VmTransferDisk.ps1'), [Text.Encoding]::UTF8) }
-if (-not $BackendScript) { $BackendScript = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'HyperVBackend.psm1'), [Text.Encoding]::UTF8) }
+# <<LOC-EMBED>>
+function Read-SiblingFile([string]$Name) { [IO.File]::ReadAllText((Join-Path $PSScriptRoot $Name), [Text.Encoding]::UTF8) }
+if (-not $CoreScript)    { $CoreScript    = Read-SiblingFile 'VmTransferDisk.ps1' }
+if (-not $BackendScript) { $BackendScript = Read-SiblingFile 'HyperVBackend.psm1' }
+if (-not $LocScript)     { $LocScript     = Read-SiblingFile 'Localization.psm1' }
 $CoreScript    = $CoreScript.TrimStart([char]0xFEFF)
 $BackendScript = $BackendScript.TrimStart([char]0xFEFF)
+$LocScript     = $LocScript.TrimStart([char]0xFEFF)
+
+# Texts first, every window and message uses them
+New-Module -Name Localization -ScriptBlock ([scriptblock]::Create($LocScript)) | Import-Module -Global
+Set-UiLanguage $Language
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
-# ---------------------------------------------------------------- Gemeinsames Design (Hauptfenster + Dialog)
+# ---------------------------------------------------------------- Shared design (main window + dialogs)
 $Styles = @'
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="Background" Value="White"/>
@@ -83,22 +96,22 @@ $Styles = @'
 $brush = { param($hex) [Windows.Media.BrushConverter]::new().ConvertFromString($hex) }
 
 function New-StyledWindow([string]$Xaml) {
-    [xml]$x = $Xaml.Replace('<!--STYLES-->', $Styles)
+    [xml]$x = (Expand-UiText $Xaml).Replace('<!--STYLES-->', $Styles)
     $w = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
     $named = @{}
     $x.SelectNodes('//*[@Name]') | ForEach-Object { $named[$_.Name] = $w.FindName($_.Name) }
     @{ Window = $w; Ui = $named }
 }
 
-# ---------------------------------------------------------------- Meldungen im Programmdesign
-# Gibt $true zurück bei OK bzw. Ja, sonst $false
+# ---------------------------------------------------------------- Messages in the program design
+# Returns $true for OK / Yes, otherwise $false
 function Show-StyledMessage {
     param(
         [string]$Title,
         [string]$Message,
         [ValidateSet('Info', 'Warning', 'Error', 'Question')][string]$Kind = 'Info',
-        [string]$YesText = 'Ja',
-        [string]$NoText = 'Abbrechen',
+        [string]$YesText = (T 'Msg.Yes'),
+        [string]$NoText = (T 'Msg.Cancel'),
         [switch]$Danger,
         $Owner
     )
@@ -158,7 +171,7 @@ function Show-StyledMessage {
         $mui.BtnNo.Content = $NoText
         $mui.BtnNo.Visibility = 'Visible'
     } else {
-        $mui.BtnYes.Content = 'OK'
+        $mui.BtnYes.Content = T 'Msg.Ok'
         $mui.BtnYes.IsCancel = $true
     }
     if ($Danger) { $mui.BtnYes.Background = & $brush '#DC2626' }
@@ -171,20 +184,20 @@ function Show-StyledMessage {
     $result.Yes
 }
 
-# ---------------------------------------------------------------- Adminrechte prüfen
+# ---------------------------------------------------------------- Check admin rights
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     if ($PSCommandPath) {
-        $wmiArg = if ($UseWmi) { ' -UseWmi' } else { '' }
-        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`"$wmiArg"
+        $extra = $(if ($UseWmi) { ' -UseWmi' }) + $(if ($Language) { " -Language $Language" })
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$PSCommandPath`"$extra"
     } else {
-        Show-StyledMessage -Title 'Adminrechte nötig' -Kind Warning -Message 'Bitte VM Transfer Disk als Administrator starten (Rechtsklick > Als Administrator ausführen).' | Out-Null
+        Show-StyledMessage -Title (T 'Msg.AdminTitle') -Kind Warning -Message (T 'Msg.Admin') | Out-Null
     }
     return
 }
-# ---------------------------------------------------------------- Hyper-V-Modul fehlt? -> Auswahl
-# Ergebnis: 'Cmdlets' (normal), 'WMI' (Notbetrieb) oder $null (beenden)
+# ---------------------------------------------------------------- Hyper-V module missing? -> choice
+# Result: 'Cmdlets' (normal), 'WMI' (fallback mode) or $null (exit)
 function Show-ModuleMissingDialog {
     $d = New-StyledWindow @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -206,7 +219,7 @@ function Show-ModuleMissingDialog {
       <StackPanel Orientation="Horizontal">
         <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="28" Foreground="#FCD34D" VerticalAlignment="Center" Margin="0,0,14,0"/>
         <StackPanel>
-          <TextBlock Text="Hyper-V-Modul fehlt" FontSize="20" FontWeight="Bold" Foreground="White"/>
+          <TextBlock Text="@@Mod.Title@@" FontSize="20" FontWeight="Bold" Foreground="White"/>
           <TextBlock Text="VM Transfer Disk" Foreground="#BFDBFE"/>
         </StackPanel>
       </StackPanel>
@@ -215,17 +228,17 @@ function Show-ModuleMissingDialog {
     <Border Style="{StaticResource Card}" Margin="16">
       <StackPanel>
         <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
-                   Text="Das Hyper-V-PowerShell-Modul ist auf diesem Rechner nicht installiert. Damit arbeitet VM Transfer Disk am zuverlässigsten."/>
+                   Text="@@Mod.Text@@"/>
         <Border Background="#EFF6FF" CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
           <TextBlock TextWrapping="Wrap">
-            <Run FontWeight="SemiBold" Text="Modul installieren (empfohlen): "/>
-            <Run Text="dauert ca. 1 Minute, die VMs laufen dabei normal weiter."/>
+            <Run FontWeight="SemiBold" Text="@@Mod.InstallHead@@"/>
+            <Run Text="@@Mod.InstallText@@"/>
           </TextBlock>
         </Border>
         <Border Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="6" Padding="12,10">
           <TextBlock TextWrapping="Wrap">
-            <Run FontWeight="SemiBold" Text="Notbetrieb über WMI: "/>
-            <Run Text="funktioniert ohne Modul, ist aber weniger erprobt und kann zu Problemen führen."/>
+            <Run FontWeight="SemiBold" Text="@@Mod.WmiHead@@"/>
+            <Run Text="@@Mod.WmiText@@"/>
           </TextBlock>
         </Border>
 
@@ -235,10 +248,10 @@ function Show-ModuleMissingDialog {
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-          <Button Name="BtnExit" Style="{StaticResource Btn}" Content="Beenden"/>
-          <Button Name="BtnWmi" Style="{StaticResource Btn}" Content="Notbetrieb (WMI)" Margin="8,0,0,0"
+          <Button Name="BtnExit" Style="{StaticResource Btn}" Content="@@Mod.Exit@@"/>
+          <Button Name="BtnWmi" Style="{StaticResource Btn}" Content="@@Mod.WmiButton@@" Margin="8,0,0,0"
                   Background="#FEF3C7" Foreground="#92400E"/>
-          <Button Name="BtnInstall" Style="{StaticResource Primary}" Content="Modul installieren" Margin="8,0,0,0"/>
+          <Button Name="BtnInstall" Style="{StaticResource Primary}" Content="@@Mod.InstallButton@@" Margin="8,0,0,0"/>
         </StackPanel>
       </StackPanel>
     </Border>
@@ -273,22 +286,22 @@ function Show-ModuleMissingDialog {
             $state.Job.Dispose()
         }
         if ($r.Ok) {
-            try { Import-Module Hyper-V -ErrorAction Stop } catch { $r = [pscustomobject]@{ Ok = $false; Restart = $r.Restart; Error = "Installiert, aber nicht ladbar: $($_.Exception.Message)" } }
+            try { Import-Module Hyper-V -ErrorAction Stop } catch { $r = [pscustomobject]@{ Ok = $false; Restart = $r.Restart; Error = (T 'Mod.NotLoadable' $_.Exception.Message) } }
         }
         if ($r.Ok) {
             $state.Result = 'Cmdlets'
             if ($r.Restart) {
-                & $showMsg 'Installiert. Windows empfiehlt einen Neustart, das Programm startet aber jetzt schon.' '#166534'
+                & $showMsg (T 'Mod.Restart') '#166534'
                 & $setBusy $false
-                $dui.BtnInstall.Content = 'Weiter'
+                $dui.BtnInstall.Content = T 'Mod.Continue'
                 $dui.BtnInstall.Tag = 'done'
             } else {
                 $w.Close()
             }
         } else {
             & $setBusy $false
-            & $showMsg "Installation fehlgeschlagen: $($r.Error)" '#B91C1C'
-            $dui.BtnInstall.Content = 'Erneut versuchen'
+            & $showMsg (T 'Mod.Failed' $r.Error) '#B91C1C'
+            $dui.BtnInstall.Content = T 'Mod.Retry'
         }
     })
 
@@ -297,14 +310,15 @@ function Show-ModuleMissingDialog {
     $dui.BtnInstall.Add_Click({
         if ($dui.BtnInstall.Tag -eq 'done') { $w.Close(); return }
         & $setBusy $true
-        & $showMsg 'Hyper-V-PowerShell-Modul wird installiert …' '#334155'
+        & $showMsg (T 'Mod.Installing') '#334155'
         $state.Job = [PowerShell]::Create()
         [void]$state.Job.AddScript({
+            param($noSuccess)
             $ErrorActionPreference = 'Stop'
             try {
                 if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) {
                     $r = Install-WindowsFeature Hyper-V-PowerShell
-                    [pscustomobject]@{ Ok = [bool]$r.Success; Restart = ("$($r.RestartNeeded)" -eq 'Yes'); Error = 'Install-WindowsFeature meldet keinen Erfolg.' }
+                    [pscustomobject]@{ Ok = [bool]$r.Success; Restart = ("$($r.RestartNeeded)" -eq 'Yes'); Error = $noSuccess }
                 } else {
                     $r = Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell -NoRestart
                     [pscustomobject]@{ Ok = $true; Restart = [bool]$r.RestartNeeded; Error = $null }
@@ -312,22 +326,22 @@ function Show-ModuleMissingDialog {
             } catch {
                 [pscustomobject]@{ Ok = $false; Restart = $false; Error = $_.Exception.Message }
             }
-        }.ToString())
+        }.ToString()).AddArgument((T 'Mod.NoSuccess'))
         $state.Handle = $state.Job.BeginInvoke()
         $timer.Start()
     })
     $w.Add_Closing({
         param($s, $e)
-        if ($state.Handle -and -not $state.Handle.IsCompleted) { $e.Cancel = $true }   # Installation läuft noch
+        if ($state.Handle -and -not $state.Handle.IsCompleted) { $e.Cancel = $true }   # installation still running
     })
 
     [void]$w.ShowDialog()
     $state.Result
 }
 
-# ---------------------------------------------------------------- Hinweis nach dem Anhängen
+# ---------------------------------------------------------------- Notice after attaching
 function Show-AttachedDialog([string]$VmName, $Owner) {
-    $step = {
+    $stepXaml = {
         param($n, $inner)
         @"
         <Grid Margin="0,0,0,10">
@@ -339,11 +353,9 @@ function Show-AttachedDialog([string]$VmName, $Owner) {
         </Grid>
 "@
     }
-    $code = { param($t) "<Run FontFamily=`"Cascadia Mono, Consolas`" Background=`"#F1F5F9`" Text=`"$t`"/>" }
-    $steps = (& $step 1 "<Run Text=`"In der VM `"/>$(& $code 'diskmgmt.msc')<Run Text=`" öffnen (Datenträgerverwaltung).`"/>") +
-             (& $step 2 "<Run Text=`"Rechtsklick auf den neuen Datenträger (links, rot markiert) und `"/><Run FontWeight=`"SemiBold`" Text=`"Online`"/><Run Text=`" wählen.`"/>") +
-             (& $step 3 "<Run Text=`"Falls kein Laufwerksbuchstabe: Rechtsklick auf die Partition &gt; `"/><Run FontWeight=`"SemiBold`" Text=`"Laufwerkbuchstaben und -pfade ändern &gt; Hinzufügen`"/><Run Text=`".`"/>")
-    $vmXml = [Security.SecurityElement]::Escape($VmName)
+    $steps = (& $stepXaml 1 '<Run Text="@@Att.Step1a@@"/><Run FontFamily="Cascadia Mono, Consolas" Background="#F1F5F9" Text="diskmgmt.msc"/><Run Text="@@Att.Step1b@@"/>') +
+             (& $stepXaml 2 '<Run Text="@@Att.Step2a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step2b@@"/><Run Text="@@Att.Step2c@@"/>') +
+             (& $stepXaml 3 '<Run Text="@@Att.Step3a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step3b@@"/><Run Text="@@Att.Step3c@@"/>')
 
     $d = New-StyledWindow (@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -367,8 +379,8 @@ function Show-AttachedDialog([string]$VmName, $Owner) {
           <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <StackPanel>
-          <TextBlock Text="Transfer-Disk angehängt" FontSize="20" FontWeight="Bold" Foreground="White"/>
-          <TextBlock Text="VM: __VM__" Foreground="#BFDBFE"/>
+          <TextBlock Text="@@Att.Title@@" FontSize="20" FontWeight="Bold" Foreground="White"/>
+          <TextBlock Name="TxtVm" Foreground="#BFDBFE"/>
         </StackPanel>
       </StackPanel>
     </Border>
@@ -376,20 +388,20 @@ function Show-AttachedDialog([string]$VmName, $Owner) {
     <Border Style="{StaticResource Card}" Margin="16">
       <StackPanel>
         <TextBlock TextWrapping="Wrap" Margin="0,0,0,14">
-          <Run FontWeight="SemiBold" Text="Wichtig:"/>
-          <Run Text="Windows Server schaltet neue Datenträger offline. So wird die Disk in der VM sichtbar:"/>
+          <Run FontWeight="SemiBold" Text="@@Att.Important@@"/><Run Text="@@Att.Intro@@"/>
         </TextBlock>
 __STEPS__
         <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,4,0,0">
-          <TextBlock Text="Ein Neustart der VM ist nicht nötig." Foreground="#166534"/>
+          <TextBlock Text="@@Att.NoRestart@@" Foreground="#166534"/>
         </Border>
-        <Button Name="BtnOk" Style="{StaticResource Primary}" Content="OK" HorizontalAlignment="Right" MinWidth="110" Margin="0,18,0,0" IsDefault="True"/>
+        <Button Name="BtnOk" Style="{StaticResource Primary}" Content="@@Msg.Ok@@" HorizontalAlignment="Right" MinWidth="110" Margin="0,18,0,0" IsDefault="True"/>
       </StackPanel>
     </Border>
   </StackPanel>
 </Window>
-'@).Replace('__VM__', $vmXml).Replace('__STEPS__', $steps)
+'@).Replace('__STEPS__', $steps)
     $w = $d.Window
+    $d.Ui.TxtVm.Text = T 'Att.Vm' $VmName
     if ($Owner) { $w.Owner = $Owner } else { $w.WindowStartupLocation = 'CenterScreen' }
     $d.Ui.BtnOk.Add_Click({ $w.Close() })
     [void]$w.ShowDialog()
@@ -404,16 +416,16 @@ if (-not $useWmiMode -and -not (Get-Module -ListAvailable -Name Hyper-V)) {
     }
 }
 
-# Hyper-V-Zugriff laden (Modul oder WMI)
+# Load Hyper-V access (module or WMI)
 try {
     New-Module -Name HyperVBackend -ScriptBlock ([scriptblock]::Create($BackendScript)) | Import-Module -Global
     Initialize-HvBackend -Wmi:$useWmiMode
 } catch {
-    Show-StyledMessage -Title 'Hyper-V nicht erreichbar' -Kind Error -Message $_.Exception.Message | Out-Null
+    Show-StyledMessage -Title (T 'Msg.HvTitle') -Kind Error -Message $_.Exception.Message | Out-Null
     return
 }
 
-# ---------------------------------------------------------------- Oberfläche
+# ---------------------------------------------------------------- Main window
 $mainXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -442,11 +454,11 @@ $mainXaml = @'
         <TextBlock Text="&#xE88E;" FontFamily="Segoe MDL2 Assets" FontSize="30" Foreground="White" VerticalAlignment="Center" Margin="0,0,14,0"/>
         <StackPanel>
           <TextBlock Text="VM Transfer Disk" FontSize="22" FontWeight="Bold" Foreground="White"/>
-          <TextBlock Text="Virtueller USB-Stick für Hyper-V – Daten per temporärer VHDX in eine VM bringen" Foreground="#BFDBFE"/>
+          <TextBlock Text="@@Main.Subtitle@@" Foreground="#BFDBFE"/>
         </StackPanel>
         <Border Name="BadgeWmi" Visibility="Collapsed" Background="#F59E0B" CornerRadius="10" Padding="10,3"
-                Margin="18,0,0,0" VerticalAlignment="Center" ToolTip="Hyper-V-Modul fehlt: Zugriff über WMI, weniger erprobt">
-          <TextBlock Text="NOTBETRIEB (WMI)" Foreground="White" FontWeight="Bold" FontSize="12"/>
+                Margin="18,0,0,0" VerticalAlignment="Center" ToolTip="@@Main.WmiBadgeTip@@">
+          <TextBlock Text="@@Main.WmiBadge@@" Foreground="White" FontWeight="Bold" FontSize="12"/>
         </Border>
       </StackPanel>
     </Border>
@@ -458,7 +470,7 @@ $mainXaml = @'
         <RowDefinition Height="190"/>
       </Grid.RowDefinitions>
 
-      <!-- VM-Auswahl -->
+      <!-- VM selection -->
       <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
         <Grid>
           <Grid.ColumnDefinitions>
@@ -471,18 +483,18 @@ $mainXaml = @'
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
-          <TextBlock Grid.Row="0" Grid.Column="0" Text="Virtuelle Maschine" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,16,0"/>
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="@@Main.VmLabel@@" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,16,0"/>
           <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal">
             <ComboBox Name="CmbVm" Width="320" Padding="8,6"/>
             <Border Name="BadgeState" CornerRadius="10" Padding="10,3" Margin="10,0,0,0" VerticalAlignment="Center" Background="#E2E8F0">
               <TextBlock Name="TxtState" FontSize="12" FontWeight="SemiBold"/>
             </Border>
-            <Button Name="BtnRefresh" Style="{StaticResource Btn}" Margin="10,0,0,0" ToolTip="VM-Liste aktualisieren">
+            <Button Name="BtnRefresh" Style="{StaticResource Btn}" Margin="10,0,0,0" ToolTip="@@Main.RefreshTip@@">
               <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets"/>
             </Button>
           </StackPanel>
 
-          <TextBlock Grid.Row="1" Grid.Column="0" Text="VHDX-Datei" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,12,16,0"/>
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="@@Main.VhdxLabel@@" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,12,16,0"/>
           <TextBox Grid.Row="1" Grid.Column="1" Name="TxtPath" Margin="0,12,0,0"/>
 
           <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
@@ -492,7 +504,7 @@ $mainXaml = @'
         </Grid>
       </Border>
 
-      <!-- Aktionen -->
+      <!-- Actions -->
       <Grid Grid.Row="1" Margin="0,0,0,12">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="3*"/>
@@ -500,46 +512,46 @@ $mainXaml = @'
           <ColumnDefinition Width="2*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Anhängen -->
+        <!-- Attach -->
         <Border Grid.Column="0" Style="{StaticResource Card}">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="1  Daten zur VM übertragen" Style="{StaticResource CardTitle}"/>
+            <TextBlock DockPanel.Dock="Top" Text="@@Main.AttachTitle@@" Style="{StaticResource CardTitle}"/>
 
             <Button DockPanel.Dock="Bottom" Name="BtnAttach" Style="{StaticResource Primary}" HorizontalAlignment="Right"
-                    Margin="0,12,0,0" Content="VHDX erstellen &amp; anhängen"/>
+                    Margin="0,12,0,0" Content="@@Main.AttachButton@@"/>
 
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-              <TextBlock Text="Label" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock Text="@@Main.Label@@" VerticalAlignment="Center" Margin="0,0,8,0"/>
               <TextBox Name="TxtLabel" Text="TRANSFER" Width="120"/>
-              <CheckBox Name="ChkAutoSize" Content="Größe automatisch, sonst GB:" IsChecked="True" Margin="16,0,8,0"/>
+              <CheckBox Name="ChkAutoSize" Content="@@Main.AutoSize@@" IsChecked="True" Margin="16,0,8,0"/>
               <TextBox Name="TxtSize" Text="10" Width="60" IsEnabled="False"/>
             </StackPanel>
 
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
-              <Button Name="BtnAddFolder" Style="{StaticResource Btn}" Content="+ Ordner"/>
-              <Button Name="BtnAddFiles" Style="{StaticResource Btn}" Content="+ Dateien" Margin="8,0,0,0"/>
-              <Button Name="BtnRemove" Style="{StaticResource Btn}" Content="Entfernen" Margin="8,0,0,0"/>
-              <TextBlock Style="{StaticResource Hint}" Text="…oder per Drag &amp; Drop hineinziehen" VerticalAlignment="Center" Margin="12,0,0,0"/>
+              <Button Name="BtnAddFolder" Style="{StaticResource Btn}" Content="@@Main.AddFolder@@"/>
+              <Button Name="BtnAddFiles" Style="{StaticResource Btn}" Content="@@Main.AddFiles@@" Margin="8,0,0,0"/>
+              <Button Name="BtnRemove" Style="{StaticResource Btn}" Content="@@Main.Remove@@" Margin="8,0,0,0"/>
+              <TextBlock Style="{StaticResource Hint}" Text="@@Main.DropHint@@" VerticalAlignment="Center" Margin="12,0,0,0"/>
             </StackPanel>
 
             <ListBox Name="LstSources" AllowDrop="True" SelectionMode="Extended" BorderBrush="#CBD5E1" Padding="4"/>
           </DockPanel>
         </Border>
 
-        <!-- Abhängen -->
+        <!-- Detach -->
         <Border Grid.Column="2" Style="{StaticResource Card}">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="2  Abhängen &amp; aufräumen" Style="{StaticResource CardTitle}"/>
-            <Button DockPanel.Dock="Bottom" Name="BtnDetach" Style="{StaticResource Danger}" Content="Von VM abhängen" HorizontalAlignment="Right" Margin="0,12,0,0"/>
+            <TextBlock DockPanel.Dock="Top" Text="@@Main.DetachTitle@@" Style="{StaticResource CardTitle}"/>
+            <Button DockPanel.Dock="Bottom" Name="BtnDetach" Style="{StaticResource Danger}" Content="@@Main.DetachButton@@" HorizontalAlignment="Right" Margin="0,12,0,0"/>
             <StackPanel>
               <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
-                         Text="Vorher in der VM alle Dateien auf dem Laufwerk schließen (am besten Disk in der Datenträgerverwaltung offline nehmen)."/>
-              <CheckBox Name="ChkCopyBack" Content="Inhalt danach zurückkopieren nach:"/>
+                         Text="@@Main.DetachHint@@"/>
+              <CheckBox Name="ChkCopyBack" Content="@@Main.CopyBack@@"/>
               <DockPanel Margin="0,4,0,8">
                 <Button DockPanel.Dock="Right" Name="BtnBrowseBack" Style="{StaticResource Btn}" Content="…" Margin="6,0,0,0" IsEnabled="False"/>
                 <TextBox Name="TxtCopyBack" IsEnabled="False"/>
               </DockPanel>
-              <CheckBox Name="ChkKeep" Content="VHDX-Datei behalten (nicht löschen)"/>
+              <CheckBox Name="ChkKeep" Content="@@Main.KeepFile@@"/>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -553,7 +565,7 @@ $mainXaml = @'
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <DockPanel Grid.Row="0" Margin="14,10,14,6">
-            <TextBlock Text="Protokoll" FontWeight="SemiBold"/>
+            <TextBlock Text="@@Main.Log@@" FontWeight="SemiBold"/>
             <ProgressBar Name="Progress" Height="4" Width="160" HorizontalAlignment="Right" Visibility="Hidden"
                          Foreground="#2563EB" Background="#E2E8F0" BorderThickness="0"/>
           </DockPanel>
@@ -566,10 +578,10 @@ $mainXaml = @'
   </Grid>
 </Window>
 '@
-[xml]$xaml = $mainXaml.Replace('<!--STYLES-->', $Styles)
+[xml]$xaml = (Expand-UiText $mainXaml).Replace('<!--STYLES-->', $Styles)
 
 $window = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($xaml))
-# Fenster-/Taskleisten-Icon aus der EXE übernehmen (nur wenn als EXE gestartet)
+# Window/taskbar icon from the EXE (only when started as EXE)
 try {
     $exe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     if ($exe -notmatch '\\(powershell|pwsh|powershell_ise)\.exe$') {
@@ -582,7 +594,7 @@ try {
 
 $ui = @{}
 $xaml.SelectNodes('//*[@Name]') | ForEach-Object { $ui[$_.Name] = $window.FindName($_.Name) }
-# ---------------------------------------------------------------- Hilfsfunktionen
+# ---------------------------------------------------------------- Helpers
 $script:busy = $false
 
 function Write-Log([string]$msg) {
@@ -620,13 +632,13 @@ function Update-Status {
     }
 
     if ($attached) {
-        $ui.TxtStatus.Text = "Transfer-Disk ist an die VM angehängt ($($attached.ControllerType) $($attached.ControllerNumber):$($attached.ControllerLocation))"
+        $ui.TxtStatus.Text = T 'Status.Attached' $attached.ControllerType $attached.ControllerNumber $attached.ControllerLocation
         $ui.DotStatus.Fill = & $brush '#16A34A'
     } elseif ($exists) {
-        $ui.TxtStatus.Text = 'VHDX-Datei existiert, ist aber nicht angehängt'
+        $ui.TxtStatus.Text = T 'Status.Exists'
         $ui.DotStatus.Fill = & $brush '#F59E0B'
     } else {
-        $ui.TxtStatus.Text = 'Keine Transfer-Disk vorhanden'
+        $ui.TxtStatus.Text = T 'Status.None'
         $ui.DotStatus.Fill = & $brush '#94A3B8'
     }
 
@@ -646,24 +658,29 @@ function Add-Sources([string[]]$paths) {
     foreach ($p in $paths) { if ($p -and -not $ui.LstSources.Items.Contains($p)) { [void]$ui.LstSources.Items.Add($p) } }
 }
 
-# ---------------------------------------------------------------- Kern im Hintergrund ausführen
+# ---------------------------------------------------------------- Run the core script in the background
 $timer = [Windows.Threading.DispatcherTimer]::new()
 $timer.Interval = [TimeSpan]::FromMilliseconds(200)
 
 function Receive-CoreOutput {
     $s = $script:job.Streams
     while ($script:infoIdx -lt $s.Information.Count) { Write-Log $s.Information[$script:infoIdx].MessageData.ToString(); $script:infoIdx++ }
-    while ($script:warnIdx -lt $s.Warning.Count)     { Write-Log ('WARNUNG: ' + $s.Warning[$script:warnIdx].Message); $script:warnIdx++ }
+    while ($script:warnIdx -lt $s.Warning.Count)     { Write-Log (T 'Log.Warning' $s.Warning[$script:warnIdx].Message); $script:warnIdx++ }
 }
 
 function Start-Core([hashtable]$params) {
     Set-Busy $true
     if ($useWmiMode) { $params.UseWmi = $true }
+    $params.Language = Get-UiLanguage
     $script:rs = [runspacefactory]::CreateRunspace()
     $script:rs.Open()
     $init = [PowerShell]::Create()
     $init.Runspace = $script:rs
-    [void]$init.AddScript('param($t) New-Module -Name HyperVBackend -ScriptBlock ([scriptblock]::Create($t)) | Import-Module -Global').AddArgument($BackendScript)
+    [void]$init.AddScript(@'
+param($loc, $backend)
+New-Module -Name Localization -ScriptBlock ([scriptblock]::Create($loc)) | Import-Module -Global
+New-Module -Name HyperVBackend -ScriptBlock ([scriptblock]::Create($backend)) | Import-Module -Global
+'@).AddArgument($LocScript).AddArgument($BackendScript)
     [void]$init.Invoke()
     $init.Dispose()
     $script:job = [PowerShell]::Create()
@@ -682,14 +699,14 @@ $timer.Add_Tick({
     try {
         [void]$script:job.EndInvoke($script:handle)
         Receive-CoreOutput
-        foreach ($e in $script:job.Streams.Error) { Write-Log "FEHLER: $e" }
-        Write-Log '>>> Erfolgreich abgeschlossen.'
+        foreach ($e in $script:job.Streams.Error) { Write-Log (T 'Log.Error' $e) }
+        Write-Log (T 'Log.Success')
         if ($script:lastAction -eq 'Attach') { Show-AttachedDialog $script:lastVm $window }
     } catch {
         Receive-CoreOutput
         $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
-        Write-Log "FEHLER: $($ex.Message)"
-        Show-StyledMessage -Title 'Vorgang fehlgeschlagen' -Kind Error -Message $ex.Message -Owner $window | Out-Null
+        Write-Log (T 'Log.Error' $ex.Message)
+        Show-StyledMessage -Title (T 'Msg.FailedTitle') -Kind Error -Message $ex.Message -Owner $window | Out-Null
     } finally {
         $script:job.Dispose()
         $script:rs.Dispose()
@@ -708,7 +725,7 @@ $ui.BtnRefresh.Add_Click({ Update-VmList; Update-Status })
 
 $ui.BtnAddFolder.Add_Click({
     $dlg = [Windows.Forms.FolderBrowserDialog]::new()
-    $dlg.Description = 'Ordner auswählen, der in die VM soll'
+    $dlg.Description = T 'Dlg.FolderSource'
     if ($dlg.ShowDialog() -eq 'OK') { Add-Sources $dlg.SelectedPath }
 })
 $ui.BtnAddFiles.Add_Click({
@@ -736,21 +753,21 @@ $ui.ChkCopyBack.Add_Click({
 })
 $ui.BtnBrowseBack.Add_Click({
     $dlg = [Windows.Forms.FolderBrowserDialog]::new()
-    $dlg.Description = 'Zielordner für die zurückkopierten Daten'
+    $dlg.Description = T 'Dlg.FolderBack'
     if ($dlg.ShowDialog() -eq 'OK') { $ui.TxtCopyBack.Text = $dlg.SelectedPath }
 })
 
 $ui.BtnAttach.Add_Click({
     if ($ui.LstSources.Items.Count -eq 0) {
-        Show-StyledMessage -Title 'Keine Daten ausgewählt' -Kind Info -Owner $window -Message 'Bitte zuerst Ordner oder Dateien hinzufügen (Knopf oder Drag & Drop).' | Out-Null
+        Show-StyledMessage -Title (T 'Msg.NoDataTitle') -Kind Info -Owner $window -Message (T 'Msg.NoData') | Out-Null
         return
     }
     $size = 0
     if (-not $ui.ChkAutoSize.IsChecked -and -not [int]::TryParse($ui.TxtSize.Text, [ref]$size)) {
-        Show-StyledMessage -Title 'Ungültige Größe' -Kind Warning -Owner $window -Message 'Die Größe in GB muss eine ganze Zahl sein, z. B. 10.' | Out-Null
+        Show-StyledMessage -Title (T 'Msg.SizeTitle') -Kind Warning -Owner $window -Message (T 'Msg.Size') | Out-Null
         return
     }
-    Write-Log "=== Anhängen an '$(Get-SelectedVmName)' ==="
+    Write-Log (T 'Log.AttachStart' (Get-SelectedVmName))
     $script:lastAction = 'Attach'
     $script:lastVm = Get-SelectedVmName
     Start-Core @{
@@ -766,18 +783,18 @@ $ui.BtnDetach.Add_Click({
     $p = @{ VMName = Get-SelectedVmName; Detach = $true; VhdxPath = $ui.TxtPath.Text.Trim() }
     if ($ui.ChkCopyBack.IsChecked) {
         if (-not $ui.TxtCopyBack.Text.Trim()) {
-            Show-StyledMessage -Title 'Zielordner fehlt' -Kind Info -Owner $window -Message 'Bitte einen Zielordner angeben, in den der Inhalt zurückkopiert werden soll.' | Out-Null
+            Show-StyledMessage -Title (T 'Msg.CopyBackTitle') -Kind Info -Owner $window -Message (T 'Msg.CopyBack') | Out-Null
             return
         }
         $p.CopyBackTo = $ui.TxtCopyBack.Text.Trim()
     }
     if ($ui.ChkKeep.IsChecked) { $p.KeepFile = $true }
-    $msg = "Die Transfer-Disk wird von '$($p.VMName)' abgehängt" +
-           $(if ($p.CopyBackTo) { ", der Inhalt nach $($p.CopyBackTo) kopiert" } else { '' }) +
-           $(if ($p.KeepFile) { '.' } else { ' und die VHDX-Datei gelöscht.' }) +
-           "`n`nVorher in der VM alle Dateien auf dem Laufwerk schließen."
-    if (-not (Show-StyledMessage -Title 'Transfer-Disk abhängen?' -Kind Question -Message $msg -YesText 'Abhängen' -Danger -Owner $window)) { return }
-    Write-Log "=== Abhängen von '$($p.VMName)' ==="
+    $msg = (T 'Msg.DetachBase' $p.VMName) +
+           $(if ($p.CopyBackTo) { T 'Msg.DetachCopy' $p.CopyBackTo } else { '' }) +
+           $(if ($p.KeepFile) { T 'Msg.DetachKeep' } else { T 'Msg.DetachDelete' }) +
+           "`n`n" + (T 'Msg.DetachClose')
+    if (-not (Show-StyledMessage -Title (T 'Msg.DetachTitle') -Kind Question -Message $msg -YesText (T 'Msg.DetachYes') -Danger -Owner $window)) { return }
+    Write-Log (T 'Log.DetachStart' $p.VMName)
     $script:lastAction = 'Detach'
     Start-Core $p
 })
@@ -785,7 +802,7 @@ $ui.BtnDetach.Add_Click({
 $window.Add_Closing({
     param($s, $e)
     if ($script:busy) {
-        Show-StyledMessage -Title 'Vorgang läuft noch' -Kind Warning -Owner $window -Message 'Bitte warten, bis der aktuelle Vorgang fertig ist. Danach lässt sich das Programm schließen.' | Out-Null
+        Show-StyledMessage -Title (T 'Msg.BusyTitle') -Kind Warning -Owner $window -Message (T 'Msg.Busy') | Out-Null
         $e.Cancel = $true
     }
 })
@@ -793,9 +810,9 @@ $window.Add_Closing({
 # ---------------------------------------------------------------- Start
 if ($useWmiMode) {
     $ui.BadgeWmi.Visibility = 'Visible'
-    Write-Log 'ACHTUNG: Notbetrieb über WMI (Hyper-V-Modul fehlt). Funktioniert, ist aber weniger erprobt.'
+    Write-Log (T 'Log.WmiActive')
 }
 Update-VmList
 Update-Status
-Write-Log 'Bereit. VM wählen, Daten hinzufügen, "VHDX erstellen & anhängen" klicken.'
+Write-Log (T 'Log.Ready')
 [void]$window.ShowDialog()

@@ -1,84 +1,98 @@
 # VM Transfer Disk
 
-Ein virtueller USB-Stick für Hyper-V: Das Tool legt eine temporäre VHDX an, kopiert deine Daten darauf und hängt sie an eine VM. So kommen Dateien in eine VM, die kein Netzwerk hat.
+**Copy files into a Hyper-V VM without network access.**
+A virtual USB stick for Hyper-V: the tool creates a temporary VHDX, copies your files onto it and attaches it to the VM. Afterwards it detaches the disk again, optionally copies the contents back to the host and deletes the VHDX.
 
-![Oberfläche (Mockup)](docs/gui-mockup.png)
+**English** | [Deutsch](README.de.md)
+
+![User interface (mockup)](docs/gui-mockup.png)
+
+Useful when a VM cannot get files the usual ways:
+
+- the VM has **no network adapter** or is on an isolated / air-gapped network
+- **Enhanced Session Mode** (clipboard, drive redirection) is not available, e.g. on Windows Server guests, Linux guests or over plain RDP to the host
+- `Copy-VMFile` is not an option because the **Guest Service Interface** is disabled or you need to copy files **out of** the VM as well
+
+No manual steps in Disk Management on the host, no PowerShell one-liners: pick the VM, drag the files in, click a button.
 
 ## Download
 
-Die fertige `VmTransferDisk.exe` liegt unter **[Releases](../../releases)**. Sie braucht keine weiteren Dateien.
+The ready-to-use `VmTransferDisk.exe` is on the **[Releases](../../releases)** page. It is a single file with no dependencies.
 
-Ohne Warnung von Windows direkt per PowerShell auf den Server laden:
+Download it directly with PowerShell, without a Windows SmartScreen warning:
 
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
 Invoke-WebRequest https://github.com/xPlewy/VMTransferDisk/releases/latest/download/VmTransferDisk.exe -OutFile VmTransferDisk.exe
 ```
 
-## Voraussetzungen
+## Requirements
 
-- Start direkt auf dem **Hyper-V-Host**, mit Adminrechten (die EXE fragt selbst danach)
-- Hyper-V-PowerShell-Modul (bei der Hyper-V-Rolle normalerweise dabei). Fehlt es, bietet das Programm beim Start an, es per Klick zu installieren oder im **Notbetrieb über WMI** weiterzuarbeiten (funktioniert ohne Modul, ist aber weniger erprobt)
-- Windows Server mit Desktopdarstellung (auf **Server Core** läuft die GUI nicht, dort `VmTransferDisk.ps1` nutzen)
-- Windows PowerShell 5.1 (ab Server 2016 immer vorhanden)
+- Run it on the **Hyper-V host** itself, with administrator rights (the EXE asks for them)
+- Hyper-V PowerShell module (normally installed together with the Hyper-V role). If it is missing, the program offers to install it with one click or to continue in **fallback mode via WMI** (works without the module, but is less tested)
+- Windows Server with Desktop Experience or Windows 10/11 (the GUI does not run on **Server Core**, use `VmTransferDisk.ps1` there)
+- Windows PowerShell 5.1 (always present from Windows Server 2016 on)
 
-## Benutzung
+The user interface is in **English or German**, depending on the Windows display language.
 
-1. VM auswählen
-2. Ordner oder Dateien hinzufügen (Knopf oder Drag & Drop)
-3. **VHDX erstellen & anhängen** klicken
-4. **In der VM:** Windows Server schaltet neue Datenträger offline. `diskmgmt.msc` öffnen, Rechtsklick auf den neuen Datenträger > **Online**. Ein Neustart ist nicht nötig.
-5. Wenn du fertig bist: **Von VM abhängen**. Optional kopiert das Tool den Inhalt zurück auf den Host, danach löscht es die VHDX.
+## Usage
 
-Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
+1. Select the VM
+2. Add folders or files (buttons or drag & drop)
+3. Click **Create VHDX & attach**
+4. **Inside the VM:** Windows Server brings new disks up offline. Open `diskmgmt.msc`, right-click the new disk > **Online**. No restart needed.
+5. When you are done: **Detach from VM**. Optionally the tool copies the contents back to the host, then it deletes the VHDX.
 
-## Kommandozeile
+Close all files on the drive inside the VM before detaching.
+
+## Command line
 
 ```powershell
-# Daten in die VM
+# Copy data into the VM
 .\VmTransferDisk.ps1 -VMName SRV01 -Source D:\Install\Patches, D:\Tools\setup.exe
 
-# Abhängen und VHDX löschen
+# Detach and delete the VHDX
 .\VmTransferDisk.ps1 -VMName SRV01 -Detach
 
-# Abhängen, Inhalt zurückkopieren
+# Detach and copy the contents back
 .\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\Logs\SRV01
 ```
 
-Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepFile`, `-UseWmi`.
+More parameters: `-SizeGB` (otherwise automatic), `-Label`, `-VhdxPath`, `-KeepFile`, `-UseWmi`, `-Language de|en`.
 
-Fehlt das Hyper-V-Modul, wechselt das Skript automatisch in den Notbetrieb über WMI. Mit `-UseWmi` lässt sich der Notbetrieb auch erzwingen, z. B. zum Testen (`VmTransferDisk.exe -UseWmi` für die GUI).
+Without the Hyper-V module the script switches to fallback mode via WMI automatically. `-UseWmi` forces the fallback mode, e.g. for testing (`VmTransferDisk.exe -UseWmi` for the GUI). `-Language` overrides the display language (`VmTransferDisk.exe -Language en`).
 
-## Dateien
+## Files
 
-| Datei | Zweck |
+| File | Purpose |
 |---|---|
-| `VmTransferDisk.ps1` | Kernlogik, auch per Kommandozeile nutzbar |
-| `VmTransferDiskGui.ps1` | Oberfläche (WPF) |
-| `HyperVBackend.psm1` | Hyper-V-Zugriff: Hyper-V-Modul oder Notbetrieb über WMI |
-| `Build.ps1` | Baut daraus `VmTransferDisk.exe` (PS2EXE, inkl. Icon) |
-| `icon.ico` | Programm-Icon |
+| `VmTransferDisk.ps1` | Core logic, also usable from the command line |
+| `VmTransferDiskGui.ps1` | User interface (WPF) |
+| `HyperVBackend.psm1` | Hyper-V access: Hyper-V module or fallback mode via WMI |
+| `Localization.psm1` | All texts in English and German |
+| `Build.ps1` | Builds `VmTransferDisk.exe` (PS2EXE, including the icon) |
+| `icon.ico` | Program icon |
 
-## Selbst bauen
+## Build it yourself
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Build.ps1 -Version v1.1.0
 ```
 
-## Neue Version veröffentlichen
+## Publishing a new version
 
-GitHub Actions baut die EXE automatisch:
+GitHub Actions builds the EXE automatically:
 
-- **Push auf `main`:** EXE wird gebaut und liegt beim Lauf unter „Artifacts“ (zum Testen).
-- **Neue Version:** Die Versionsnummer in der Datei `VERSION` erhöhen (z. B. `1.1.0`) und auf `main` pushen. Gibt es zu dieser Version noch kein Release, wird die EXE mit dieser Versionsnummer gebaut und das Release `v1.1.0` automatisch angelegt.
+- **Push to `main`:** the EXE is built and available under "Artifacts" of the run (for testing).
+- **New version:** raise the version number in the file `VERSION` (e.g. `1.1.0`) and push to `main`. If there is no release for this version yet, the EXE is built with this version number and the release `v1.1.0` is created automatically.
 
-Ein von Hand angelegtes Release bekommt die EXE ebenfalls automatisch angehängt.
+A release created by hand also gets the EXE attached automatically.
 
-## Hinweise
+## Notes
 
-- Mit PS2EXE gebaute EXE-Dateien werden von Virenscannern manchmal fälschlich gemeldet.
-- **„Der Computer wurde durch Windows geschützt“ (SmartScreen):** Kommt bei EXE-Dateien aus dem Internet, die nicht digital signiert sind. Vermeiden lässt sich das so:
-  - Vor dem ersten Start: Rechtsklick auf die EXE > Eigenschaften > **Zulassen** anhaken > OK. Oder per PowerShell: `Unblock-File .\VmTransferDisk.exe`
-  - Die EXE per PowerShell herunterladen (Befehl oben unter „Download“) oder über eine Netzwerkfreigabe verteilen. Dann bekommt sie keine Internet-Markierung, und die Warnung erscheint gar nicht.
-  - Dauerhaft für alle Downloads nur mit einem Code-Signing-Zertifikat (kostenpflichtig).
-- Im Hyper-V-Cluster zeigt das Tool nur die VMs des Knotens, auf dem es läuft.
+- EXE files built with PS2EXE are sometimes falsely flagged by antivirus software.
+- **"Windows protected your PC" (SmartScreen):** appears for EXE files from the internet that are not digitally signed. To avoid it:
+  - Before the first start: right-click the EXE > Properties > tick **Unblock** > OK. Or with PowerShell: `Unblock-File .\VmTransferDisk.exe`
+  - Download the EXE with PowerShell (command above under "Download") or distribute it via a network share. Then it has no internet mark and the warning does not appear at all.
+  - Permanently for every download only with a code signing certificate (paid).
+- In a Hyper-V cluster the tool only shows the VMs of the node it runs on.

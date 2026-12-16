@@ -1,11 +1,11 @@
-<#
-    Hyper-V-Zugriff für VM Transfer Disk, mit zwei Wegen:
-      - Cmdlets: Hyper-V-PowerShell-Modul (Normalfall)
-      - WMI:     Notbetrieb über root\virtualization\v2, wenn das Modul fehlt
-                 (braucht Windows PowerShell 5.1 wegen Get-WmiObject)
+﻿<#
+    Hyper-V access for VM Transfer Disk, in two ways:
+      - Cmdlets: Hyper-V PowerShell module (normal case)
+      - WMI:     fallback via root\virtualization\v2 when the module is missing
+                 (needs Windows PowerShell 5.1 because of Get-WmiObject)
 
-    Alle Funktionen geben einfache Objekte zurück, damit Skript und GUI nicht wissen müssen,
-    welcher Weg aktiv ist.
+    All functions return plain objects, so the script and the GUI do not need to know
+    which way is active. Messages come from Localization.psm1 (function T).
 #>
 
 $script:UseWmi = $false
@@ -16,10 +16,10 @@ function Initialize-HvBackend {
     $script:UseWmi = [bool]$Wmi
     if ($script:UseWmi) {
         if (-not (Get-Command Get-WmiObject -ErrorAction SilentlyContinue)) {
-            throw 'Der Notbetrieb über WMI braucht Windows PowerShell 5.1 (powershell.exe).'
+            throw (T 'Hv.NeedPs51')
         }
         if (-not (Get-WmiObject -Namespace $script:Ns -Class Msvm_VirtualSystemManagementService -ErrorAction SilentlyContinue)) {
-            throw 'Hyper-V-WMI-Schnittstelle nicht gefunden. Läuft das Programm auf einem Hyper-V-Host?'
+            throw (T 'Hv.NoWmi')
         }
     } else {
         Import-Module Hyper-V -ErrorAction Stop
@@ -28,7 +28,7 @@ function Initialize-HvBackend {
 
 function Test-HvWmiMode { $script:UseWmi }
 
-# ---------------------------------------------------------------- WMI-Hilfsfunktionen
+# ---------------------------------------------------------------- WMI helpers
 function Get-WmiVmms { Get-WmiObject -Namespace $script:Ns -Class Msvm_VirtualSystemManagementService }
 
 function Wait-WmiJob($Result, [string]$What) {
@@ -38,9 +38,9 @@ function Wait-WmiJob($Result, [string]$What) {
             Start-Sleep -Milliseconds 250
             $job.Get()
         }
-        if ($job.JobState -ne 7) { throw "$What fehlgeschlagen: $($job.ErrorDescription) (Code $($job.ErrorCode))" }
+        if ($job.JobState -ne 7) { throw (T 'Hv.JobFailed' $What $job.ErrorDescription $job.ErrorCode) }
     } elseif ($Result.ReturnValue -ne 0) {
-        throw "$What fehlgeschlagen (WMI-Code $($Result.ReturnValue))."
+        throw (T 'Hv.WmiCode' $What $Result.ReturnValue)
     }
 }
 
@@ -50,16 +50,16 @@ function Get-WmiVssd([string]$VmId) {
 }
 
 function Get-WmiDefaultSetting([string]$SubType) {
-    # Vorlage (Standardwerte) für eine Ressource aus dem Primordial-Pool holen
+    # Template (default values) for a resource, taken from the primordial pool
     $pool = Get-WmiObject -Namespace $script:Ns -Class CIM_ResourcePool `
         -Filter "ResourceSubType='$SubType' AND Primordial=True" | Select-Object -First 1
-    if (-not $pool) { throw "Ressourcenpool für $SubType nicht gefunden." }
+    if (-not $pool) { throw (T 'Hv.NoPool' $SubType) }
     $caps = Get-WmiObject -Namespace $script:Ns `
         -Query "ASSOCIATORS OF {$($pool.__PATH)} WHERE ResultClass = Msvm_AllocationCapabilities" | Select-Object -First 1
     $refs = Get-WmiObject -Namespace $script:Ns `
         -Query "REFERENCES OF {$($caps.__PATH)} WHERE ResultClass = Msvm_SettingsDefineCapabilities"
     foreach ($r in $refs) { if ($r.ValueRole -eq 0) { return [wmi]$r.PartComponent } }
-    throw "Standardeinstellungen für $SubType nicht gefunden."
+    throw (T 'Hv.NoDefault' $SubType)
 }
 
 function Get-WmiVmResources([string]$VmId) {
@@ -93,9 +93,9 @@ function ConvertTo-VmState([int]$EnabledState) {
     }
 }
 
-# ---------------------------------------------------------------- Öffentliche Funktionen
+# ---------------------------------------------------------------- Public functions
 
-# VMs: Objekte mit Name, Id, State ('Running', 'Off', ...)
+# VMs: objects with Name, Id, State ('Running', 'Off', ...)
 function Get-HvVm([string]$Name) {
     if ($script:UseWmi) {
         $all = Get-WmiObject -Namespace $script:Ns -Class Msvm_ComputerSystem |
@@ -106,8 +106,8 @@ function Get-HvVm([string]$Name) {
     }
     if (-not $Name) { return $all }
     $found = @($all | Where-Object Name -eq $Name)
-    if ($found.Count -eq 0) { throw "VM '$Name' nicht gefunden." }
-    if ($found.Count -gt 1) { throw "Mehrere VMs heißen '$Name'." }
+    if ($found.Count -eq 0) { throw (T 'Hv.VmNotFound' $Name) }
+    if ($found.Count -gt 1) { throw (T 'Hv.VmAmbiguous' $Name) }
     $found[0]
 }
 
@@ -127,7 +127,7 @@ function Test-HvScsiController($Vm) {
     }
 }
 
-# Ist die VHDX an die VM gehängt? -> $null oder Objekt mit ControllerType/-Number/-Location
+# Is the VHDX attached to the VM? -> $null or object with ControllerType/-Number/-Location
 function Get-HvAttachedDisk($Vm, [string]$Path) {
     if ($script:UseWmi) {
         $res = Get-WmiVmResources $Vm.Id
@@ -153,16 +153,16 @@ function New-HvVhdx([string]$Path, [uint64]$SizeBytes) {
         $ims = Get-WmiObject -Namespace $script:Ns -Class Msvm_ImageManagementService
         $sd = ([wmiclass]"root\virtualization\v2:Msvm_VirtualHardDiskSettingData").CreateInstance()
         $sd.Path = $Path
-        $sd.Type = 3              # dynamisch
+        $sd.Type = 3              # dynamic
         $sd.Format = 3            # VHDX
         $sd.MaxInternalSize = $SizeBytes
-        Wait-WmiJob ($ims.CreateVirtualHardDisk($sd.GetText(1))) 'VHDX erstellen'
+        Wait-WmiJob ($ims.CreateVirtualHardDisk($sd.GetText(1))) (T 'Hv.ActCreate')
     } else {
         New-VHD -Path $Path -SizeBytes $SizeBytes -Dynamic | Out-Null
     }
 }
 
-# Auf dem Host einbinden, gibt das Disk-Objekt (Get-Disk) zurück
+# Mount on the host, returns the disk object (Get-Disk)
 function Mount-HvVhdx([string]$Path) {
     if ($script:UseWmi) {
         Mount-DiskImage -ImagePath $Path | Out-Null
@@ -184,7 +184,7 @@ function Test-HvVhdxMounted([string]$Path) {
     }
 }
 
-# An die VM hängen ($Type = 'SCSI' oder 'IDE'), freien Platz suchen
+# Attach to the VM ($Type = 'SCSI' or 'IDE') in the first free slot
 function Add-HvDisk($Vm, [string]$Type, [string]$Path) {
     if (-not $script:UseWmi) {
         Add-VMHardDiskDrive -VMName $Vm.Name -ControllerType $Type -Path $Path
@@ -200,30 +200,30 @@ function Add-HvDisk($Vm, [string]$Type, [string]$Path) {
         $slot = 0..$maxSlot | Where-Object { $_ -notin $used } | Select-Object -First 1
         if ($null -ne $slot) { $target = @{ Ctrl = $ctrl; Slot = $slot }; break }
     }
-    if (-not $target) { throw "Kein freier $Type-Anschluss an der VM." }
+    if (-not $target) { throw (T 'Hv.NoSlot' $Type) }
 
     $vmms = Get-WmiVmms
 
-    # 1. Laufwerk an den Controller
+    # 1. Drive on the controller
     $drive = Get-WmiDefaultSetting 'Microsoft:Hyper-V:Synthetic Disk Drive'
     $drive.Parent = $target.Ctrl.__PATH
     $drive.AddressOnParent = "$($target.Slot)"
-    Wait-WmiJob ($vmms.AddResourceSettings($res.Vssd.__PATH, @($drive.GetText(1)))) 'Laufwerk hinzufügen'
+    Wait-WmiJob ($vmms.AddResourceSettings($res.Vssd.__PATH, @($drive.GetText(1)))) (T 'Hv.ActAddDrive')
 
     $newDrive = (Get-WmiVmResources $Vm.Id).Rasd | Where-Object {
         $_.ResourceSubType -eq 'Microsoft:Hyper-V:Synthetic Disk Drive' -and $_.Parent -and
         ([wmi]$_.Parent).InstanceID -eq $target.Ctrl.InstanceID -and [int]$_.AddressOnParent -eq $target.Slot
     } | Select-Object -First 1
-    if (-not $newDrive) { throw 'Neu angelegtes Laufwerk nicht gefunden.' }
+    if (-not $newDrive) { throw (T 'Hv.DriveNotFound') }
 
-    # 2. VHDX in das Laufwerk
+    # 2. VHDX into the drive
     try {
         $vhd = Get-WmiDefaultSetting 'Microsoft:Hyper-V:Virtual Hard Disk'
         $vhd.Parent = $newDrive.__PATH
         $vhd.HostResource = @($Path)
-        Wait-WmiJob ($vmms.AddResourceSettings($res.Vssd.__PATH, @($vhd.GetText(1)))) 'VHDX einlegen'
+        Wait-WmiJob ($vmms.AddResourceSettings($res.Vssd.__PATH, @($vhd.GetText(1)))) (T 'Hv.ActInsert')
     } catch {
-        # leeres Laufwerk wieder entfernen
+        # remove the empty drive again
         $vmms.RemoveResourceSettings(@($newDrive.__PATH)) | Out-Null
         throw
     }
@@ -239,8 +239,8 @@ function Remove-HvDisk($Vm, [string]$Path) {
     if (-not $sasd) { return }
     $drivePath = $sasd.Parent
     $vmms = Get-WmiVmms
-    Wait-WmiJob ($vmms.RemoveResourceSettings(@($sasd.__PATH))) 'VHDX auswerfen'
-    Wait-WmiJob ($vmms.RemoveResourceSettings(@($drivePath))) 'Laufwerk entfernen'
+    Wait-WmiJob ($vmms.RemoveResourceSettings(@($sasd.__PATH))) (T 'Hv.ActEject')
+    Wait-WmiJob ($vmms.RemoveResourceSettings(@($drivePath))) (T 'Hv.ActRemoveDrive')
 }
 
 Export-ModuleMember -Function Initialize-HvBackend, Test-HvWmiMode, Get-HvVm, Get-HvDefaultVhdPath,

@@ -1,9 +1,9 @@
 name: Build EXE
 
-# - Push auf main:            EXE bauen, als Artefakt speichern (zum Testen)
-#   Steht in VERSION eine Version, zu der es noch kein Release gibt,
-#   wird das Release (Tag v<VERSION>) mit der EXE automatisch angelegt.
-# - Release von Hand anlegen: EXE bauen und an das Release anhängen
+# - Push to main:            build the EXE and store it as an artifact (for testing).
+#   If VERSION contains a version without a release yet,
+#   the release (tag v<VERSION>) is created automatically with the EXE.
+# - Release created by hand:  build the EXE and attach it to the release.
 on:
   push:
     branches: [main]
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Version bestimmen
+      - name: Determine version
         id: ver
         shell: pwsh
         env:
@@ -36,26 +36,26 @@ jobs:
           }
           "version=$v" >> $env:GITHUB_OUTPUT
           "create=$($create.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-          Write-Host "Version: $v, neues Release: $create"
+          Write-Host "Version: $v, new release: $create"
           exit 0
 
-      - name: PS2EXE installieren
+      - name: Install PS2EXE
         shell: powershell
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
           Install-Module ps2exe -Scope CurrentUser -Force
 
-      - name: EXE bauen
+      - name: Build EXE
         shell: powershell
         run: .\Build.ps1 -Version "${{ steps.ver.outputs.version }}"
 
-      - name: EXE als Artefakt speichern
+      - name: Store EXE as artifact
         uses: actions/upload-artifact@v4
         with:
           name: VmTransferDisk
           path: VmTransferDisk.exe
 
-      - name: Release anlegen (neue Version in VERSION)
+      - name: Create release (new version in VERSION)
         if: steps.ver.outputs.create == 'true'
         shell: powershell
         env:
@@ -63,7 +63,7 @@ jobs:
           V: ${{ steps.ver.outputs.version }}
         run: gh release create "$env:V" VmTransferDisk.exe --target "$env:GITHUB_SHA" --title "VM Transfer Disk $env:V" --generate-notes
 
-      - name: EXE an Release anhängen (Release von Hand)
+      - name: Attach EXE to release (release created by hand)
         if: github.event_name == 'release'
         shell: powershell
         env:

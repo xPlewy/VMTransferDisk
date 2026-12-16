@@ -1,11 +1,11 @@
 ﻿<#
-    Baut VmTransferDisk.exe: GUI + Kernskript in eine einzelne EXE (via PS2EXE).
-    Optional: icon.ico neben dieses Skript legen, dann bekommt die EXE das Icon.
+    Builds VmTransferDisk.exe: GUI + core script + modules in one single EXE (via PS2EXE).
+    Optional: put an icon.ico next to this script to use it instead of the built-in icon.
 
-    Ausführen:  powershell -ExecutionPolicy Bypass -File .\Build.ps1 [-Version v1.2.0]
+    Run:  powershell -ExecutionPolicy Bypass -File .\Build.ps1 [-Version v1.2.0]
 #>
 param(
-    # Versionsnummer für die EXE, z. B. "v1.2.0" oder "1.2.0" (leer = 0.0.0.0, Testbuild)
+    # Version number for the EXE, e.g. "v1.2.0" or "1.2.0" (empty = 0.0.0.0, test build)
     [string]$Version
 )
 $ErrorActionPreference = 'Stop'
@@ -13,9 +13,9 @@ $ErrorActionPreference = 'Stop'
 $parts = @(($Version.Trim().TrimStart('v', 'V') -split '\.') | Where-Object { $_ -ne '' })
 while ($parts.Count -lt 4) { $parts += '0' }
 $fileVersion = $parts[0..3] -join '.'
-if (-not ($fileVersion -as [version])) { throw "Ungültige Version '$Version'. Erwartet z. B. v1.2.0" }
+if (-not ($fileVersion -as [version])) { throw "Invalid version '$Version'. Expected e.g. v1.2.0" }
 
-# Eingebautes Icon (USB-Stick, 16-256 px)
+# Built-in icon (USB stick, 16-256 px)
 $IconBase64 = @'
 AAABAAcAEBAAAAAAIADDAgAAdgAAABgYAAAAACAAZgQAADkDAAAgIAAAAAAgAHwFAACfBwAAMDAAAAAAIAAWCAAAGw0AAEBAAAAAACAAswoAADEVAACAgAAA
 AAAgAGoTAADkHwAAAAAAAAAAIADZIgAATjMAAIlQTkcNChoKAAAADUlIRFIAAAAQAAAAEAgGAAAAH/P/YQAAAopJREFUeJxVkz2IXVUQx3//mXPPfbt788yS
@@ -267,30 +267,36 @@ RK5CYII=
 $here = $PSScriptRoot
 
 if (-not (Get-Module -ListAvailable -Name ps2exe)) {
-    Write-Host 'Installiere PS2EXE-Modul (CurrentUser) ...' -ForegroundColor Cyan
+    Write-Host 'Installing the PS2EXE module (CurrentUser) ...' -ForegroundColor Cyan
     Install-Module ps2exe -Scope CurrentUser -Force
 }
 Import-Module ps2exe
 
-# Kernskript in die GUI einbetten, damit die EXE alleine lauffähig ist
-# Explizit als UTF-8 lesen und uebrig gebliebene BOM-Zeichen (U+FEFF) entfernen,
-# sonst wird das "<#" in Zeile 1 nicht als Kommentar erkannt.
-$bom  = [char]0xFEFF
-$core = [IO.File]::ReadAllText((Join-Path $here 'VmTransferDisk.ps1'), [Text.Encoding]::UTF8).TrimStart($bom)
-$backend = [IO.File]::ReadAllText((Join-Path $here 'HyperVBackend.psm1'), [Text.Encoding]::UTF8).TrimStart($bom)
-$gui  = [IO.File]::ReadAllText((Join-Path $here 'VmTransferDiskGui.ps1'), [Text.Encoding]::UTF8).TrimStart($bom)
-foreach ($m in '# <<CORE-EMBED>>', '# <<BACKEND-EMBED>>') {
-    if (-not $gui.Contains($m)) { throw "Platzhalter `"$m`" in VmTransferDiskGui.ps1 nicht gefunden." }
+# Embed the core script and the modules into the GUI so the EXE runs on its own.
+# Read explicitly as UTF-8 and strip leftover BOM characters (U+FEFF),
+# otherwise the "<#" in line 1 is not recognized as a comment.
+$bom = [char]0xFEFF
+function Read-Source([string]$Name) { [IO.File]::ReadAllText((Join-Path $here $Name), [Text.Encoding]::UTF8).TrimStart($bom) }
+
+$gui = Read-Source 'VmTransferDiskGui.ps1'
+$embeds = [ordered]@{
+    '# <<CORE-EMBED>>'    = @{ Var = 'CoreScript';    File = 'VmTransferDisk.ps1' }
+    '# <<BACKEND-EMBED>>' = @{ Var = 'BackendScript'; File = 'HyperVBackend.psm1' }
+    '# <<LOC-EMBED>>'     = @{ Var = 'LocScript';     File = 'Localization.psm1' }
 }
-$combined = $gui.Replace('# <<CORE-EMBED>>', "`$CoreScript = @'`r`n$core`r`n'@").
-                 Replace('# <<BACKEND-EMBED>>', "`$BackendScript = @'`r`n$backend`r`n'@")
+$combined = $gui
+foreach ($marker in $embeds.Keys) {
+    if (-not $combined.Contains($marker)) { throw "Placeholder `"$marker`" not found in VmTransferDiskGui.ps1." }
+    $e = $embeds[$marker]
+    $combined = $combined.Replace($marker, "`$$($e.Var) = @'`r`n$(Read-Source $e.File)`r`n'@")
+}
 $tmp = Join-Path $here '_build_combined.ps1'
 [IO.File]::WriteAllText($tmp, $combined, [Text.UTF8Encoding]::new($true))
 
-# Kontrolle: das kombinierte Skript muss fehlerfrei parsen
+# Check: the combined script must parse without errors
 $parseErrors = $null
 [void][Management.Automation.Language.Parser]::ParseFile($tmp, [ref]$null, [ref]$parseErrors)
-if ($parseErrors) { $parseErrors | ForEach-Object { Write-Warning "Zeile $($_.Extent.StartLineNumber): $($_.Message)" }; throw 'Kombiniertes Skript hat Syntaxfehler, EXE wird nicht gebaut.' }
+if ($parseErrors) { $parseErrors | ForEach-Object { Write-Warning "Line $($_.Extent.StartLineNumber): $($_.Message)" }; throw 'The combined script has syntax errors, EXE not built.' }
 
 $opt = @{
     inputFile    = $tmp
@@ -300,10 +306,10 @@ $opt = @{
     STA          = $true
     title        = 'VM Transfer Disk'
     product      = 'VM Transfer Disk'
-    description  = 'Virtueller USB-Stick fuer Hyper-V-VMs'
+    description  = 'Virtual USB stick for Hyper-V VMs'
     version      = $fileVersion
 }
-# Icon: eigene icon.ico neben Build.ps1 hat Vorrang, sonst das eingebaute USB-Stick-Icon
+# Icon: an icon.ico next to Build.ps1 wins, otherwise the built-in USB stick icon
 $icon = Join-Path $here 'icon.ico'
 $tmpIcon = $null
 if (-not (Test-Path $icon)) {
@@ -318,4 +324,4 @@ try {
     Remove-Item $tmp -ErrorAction SilentlyContinue
     if ($tmpIcon) { Remove-Item $tmpIcon -ErrorAction SilentlyContinue }
 }
-Write-Host "Fertig: $($opt.outputFile) (Version $fileVersion)" -ForegroundColor Green
+Write-Host "Done: $($opt.outputFile) (version $fileVersion)" -ForegroundColor Green
