@@ -60,12 +60,7 @@ powershell -ExecutionPolicy Bypass -File .\Build.ps1 -Version v1.1.0
 GitHub Actions baut die EXE automatisch:
 
 - **Push auf `main`:** EXE wird gebaut und liegt beim Lauf unter „Artifacts“ (zum Testen).
-- **Tag `v*` pushen** (z. B. `v1.1.0`): EXE wird mit dieser Versionsnummer gebaut und ein Release wird automatisch angelegt.
-
-```bash
-git tag v1.1.0
-git push origin v1.1.0
-```
+- **Neue Version:** Die Versionsnummer in der Datei `VERSION` erhöhen (z. B. `1.1.0`) und auf `main` pushen. Gibt es zu dieser Version noch kein Release, wird die EXE mit dieser Versionsnummer gebaut und das Release `v1.1.0` automatisch angelegt.
 
 Ein von Hand angelegtes Release bekommt die EXE ebenfalls automatisch angehängt.
 

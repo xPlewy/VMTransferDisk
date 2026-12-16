@@ -1,12 +1,12 @@
 name: Build EXE
 
-# - Push auf main:      EXE bauen, als Artefakt speichern (zum Testen)
-# - Tag v* pushen:      EXE mit dieser Version bauen und Release automatisch anlegen
-# - Release von Hand:   EXE bauen und an das Release anhängen
+# - Push auf main:            EXE bauen, als Artefakt speichern (zum Testen)
+#   Steht in VERSION eine Version, zu der es noch kein Release gibt,
+#   wird das Release (Tag v<VERSION>) mit der EXE automatisch angelegt.
+# - Release von Hand anlegen: EXE bauen und an das Release anhängen
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
   release:
     types: [published]
@@ -17,10 +17,27 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      VERSION: ${{ github.event.release.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Version bestimmen
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $create = $false
+          if ('${{ github.event_name }}' -eq 'release') {
+              $v = '${{ github.event.release.tag_name }}'
+          } else {
+              $v = 'v' + (Get-Content VERSION -Raw).Trim().TrimStart('v', 'V')
+              gh release view $v *> $null
+              $create = ($LASTEXITCODE -ne 0) -and ('${{ github.ref }}' -eq 'refs/heads/main')
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "create=$($create.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $v, neues Release: $create"
+          exit 0
 
       - name: PS2EXE installieren
         shell: powershell
@@ -30,7 +47,7 @@ jobs:
 
       - name: EXE bauen
         shell: powershell
-        run: .\Build.ps1 -Version "$env:VERSION"
+        run: .\Build.ps1 -Version "${{ steps.ver.outputs.version }}"
 
       - name: EXE als Artefakt speichern
         uses: actions/upload-artifact@v4
@@ -38,16 +55,17 @@ jobs:
           name: VmTransferDisk
           path: VmTransferDisk.exe
 
-      - name: Release anlegen (Tag-Push)
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+      - name: Release anlegen (neue Version in VERSION)
+        if: steps.ver.outputs.create == 'true'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:VERSION" VmTransferDisk.exe --title "VM Transfer Disk $env:VERSION" --generate-notes
+          V: ${{ steps.ver.outputs.version }}
+        run: gh release create "$env:V" VmTransferDisk.exe --target "$env:GITHUB_SHA" --title "VM Transfer Disk $env:V" --generate-notes
 
       - name: EXE an Release anhängen (Release von Hand)
         if: github.event_name == 'release'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$env:VERSION" VmTransferDisk.exe --clobber
+        run: gh release upload "${{ steps.ver.outputs.version }}" VmTransferDisk.exe --clobber
