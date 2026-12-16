@@ -277,9 +277,13 @@ Import-Module ps2exe
 # sonst wird das "<#" in Zeile 1 nicht als Kommentar erkannt.
 $bom  = [char]0xFEFF
 $core = [IO.File]::ReadAllText((Join-Path $here 'VmTransferDisk.ps1'), [Text.Encoding]::UTF8).TrimStart($bom)
+$backend = [IO.File]::ReadAllText((Join-Path $here 'HyperVBackend.psm1'), [Text.Encoding]::UTF8).TrimStart($bom)
 $gui  = [IO.File]::ReadAllText((Join-Path $here 'VmTransferDiskGui.ps1'), [Text.Encoding]::UTF8).TrimStart($bom)
-$combined = $gui.Replace('# <<CORE-EMBED>>', "`$CoreScript = @'`r`n$core`r`n'@")
-if (-not $combined.Contains('$CoreScript = @''')) { throw 'Platzhalter "# <<CORE-EMBED>>" in VmTransferDiskGui.ps1 nicht gefunden.' }
+foreach ($m in '# <<CORE-EMBED>>', '# <<BACKEND-EMBED>>') {
+    if (-not $gui.Contains($m)) { throw "Platzhalter `"$m`" in VmTransferDiskGui.ps1 nicht gefunden." }
+}
+$combined = $gui.Replace('# <<CORE-EMBED>>', "`$CoreScript = @'`r`n$core`r`n'@").
+                 Replace('# <<BACKEND-EMBED>>', "`$BackendScript = @'`r`n$backend`r`n'@")
 $tmp = Join-Path $here '_build_combined.ps1'
 [IO.File]::WriteAllText($tmp, $combined, [Text.UTF8Encoding]::new($true))
 

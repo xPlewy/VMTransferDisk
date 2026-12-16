@@ -21,6 +21,11 @@
 
 .EXAMPLE
     .\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\Logs\SRV01
+
+.NOTES
+    Fehlt das Hyper-V-PowerShell-Modul, laeuft das Skript automatisch im Notbetrieb ueber WMI.
+    Mit -UseWmi laesst sich der Notbetrieb auch erzwingen (zum Testen).
+    Braucht HyperVBackend.psm1 im selben Ordner.
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding(DefaultParameterSetName = 'Attach')]
@@ -47,20 +52,30 @@ param(
     [switch]$KeepFile,
 
     # Standard: Hyper-V-Standardpfad fuer virtuelle Festplatten
-    [string]$VhdxPath
+    [string]$VhdxPath,
+
+    # Notbetrieb ueber WMI erzwingen (sonst automatisch, wenn das Hyper-V-Modul fehlt)
+    [switch]$UseWmi
 )
 
 $ErrorActionPreference = 'Stop'
 
-if (-not (Get-Module -ListAvailable -Name Hyper-V)) {
-    throw ("Das Hyper-V-PowerShell-Modul ist nicht installiert. Nachinstallieren:`n" +
-           "  Windows Server: Install-WindowsFeature RSAT-Hyper-V-Tools`n" +
-           "  Windows 10/11:  Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell")
+# Hyper-V-Zugriff laden (die GUI laedt ihn vorher selbst)
+if (-not (Get-Command Initialize-HvBackend -ErrorAction SilentlyContinue)) {
+    Import-Module (Join-Path $PSScriptRoot 'HyperVBackend.psm1') -Force
 }
+if (-not $UseWmi -and -not (Get-Module -ListAvailable -Name Hyper-V)) {
+    Write-Warning ("Hyper-V-PowerShell-Modul fehlt, Notbetrieb ueber WMI. Empfohlen: Modul nachinstallieren`n" +
+                   "  Windows Server: Install-WindowsFeature Hyper-V-PowerShell`n" +
+                   "  Windows 10/11:  Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell")
+    $UseWmi = $true
+}
+Initialize-HvBackend -Wmi:$UseWmi
+if ($UseWmi) { Write-Host "Modus: Notbetrieb ueber WMI" -ForegroundColor Yellow }
 
-$vm = Get-VM -Name $VMName
+$vm = Get-HvVm -Name $VMName
 if (-not $VhdxPath) {
-    $VhdxPath = Join-Path (Get-VMHost).VirtualHardDiskPath "Transfer_$($vm.Name).vhdx"
+    $VhdxPath = Join-Path (Get-HvDefaultVhdPath) "Transfer_$($vm.Name).vhdx"
 }
 
 function Invoke-Robocopy([string]$From, [string]$To) {
@@ -92,10 +107,9 @@ function Get-DataPartitionRoot([int]$DiskNumber) {
 
 # ---------------------------------------------------------------- DETACH
 if ($Detach) {
-    $drive = Get-VMHardDiskDrive -VM $vm | Where-Object Path -eq $VhdxPath
-    if ($drive) {
+    if (Get-HvAttachedDisk $vm $VhdxPath) {
         Write-Host "Haenge $VhdxPath von '$($vm.Name)' ab ..." -ForegroundColor Cyan
-        $drive | Remove-VMHardDiskDrive
+        Remove-HvDisk $vm $VhdxPath
     } else {
         Write-Warning "VHDX ist nicht an '$($vm.Name)' angehaengt."
     }
@@ -103,13 +117,13 @@ if ($Detach) {
     if (-not (Test-Path $VhdxPath)) { Write-Warning "Datei $VhdxPath existiert nicht."; return }
 
     if ($CopyBackTo) {
-        $disk = Mount-VHD -Path $VhdxPath -Passthru | Get-Disk
+        $disk = Mount-HvVhdx $VhdxPath
         try {
             $root = Get-DataPartitionRoot $disk.Number
             Write-Host "Kopiere $root -> $CopyBackTo ..." -ForegroundColor Cyan
             Invoke-Robocopy $root $CopyBackTo
         } finally {
-            Dismount-VHD -Path $VhdxPath
+            Dismount-HvVhdx $VhdxPath
         }
     }
 
@@ -129,7 +143,7 @@ if (Test-Path $VhdxPath) {
 foreach ($s in $Source) { if (-not (Test-Path $s)) { throw "Quelle nicht gefunden: $s" } }
 
 # Controller pruefen, bevor wir irgendwas anlegen
-$useScsi = [bool](Get-VMScsiController -VM $vm)
+$useScsi = Test-HvScsiController $vm
 if (-not $useScsi -and $vm.State -ne 'Off') {
     throw "Gen1-VM '$($vm.Name)' laeuft und hat keinen SCSI-Controller. IDE kann nicht im Betrieb angehaengt werden: VM ausschalten oder SCSI-Controller hinzufuegen."
 }
@@ -142,10 +156,10 @@ if ($SizeGB -le 0) {
 }
 
 Write-Host "Erstelle $VhdxPath ($SizeGB GB, dynamisch) ..." -ForegroundColor Cyan
-New-VHD -Path $VhdxPath -SizeBytes ($SizeGB * 1GB) -Dynamic | Out-Null
+New-HvVhdx $VhdxPath ([uint64]$SizeGB * 1GB)
 
 try {
-    $disk = Mount-VHD -Path $VhdxPath -Passthru | Get-Disk
+    $disk = Mount-HvVhdx $VhdxPath
     try {
         Initialize-Disk -Number $disk.Number -PartitionStyle GPT
         $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
@@ -164,18 +178,18 @@ try {
             }
         }
     } finally {
-        Dismount-VHD -Path $VhdxPath
+        Dismount-HvVhdx $VhdxPath
     }
 
     $type = if ($useScsi) { 'SCSI' } else { 'IDE' }
     Write-Host "Haenge VHDX an '$($vm.Name)' ($type) ..." -ForegroundColor Cyan
-    Add-VMHardDiskDrive -VM $vm -ControllerType $type -Path $VhdxPath
+    Add-HvDisk $vm $type $VhdxPath
 } catch {
     # Aufraeumen, damit keine halbfertige VHDX liegen bleibt
-    if (Get-VHD -Path $VhdxPath -ErrorAction SilentlyContinue | Where-Object Attached) {
-        Dismount-VHD -Path $VhdxPath -ErrorAction SilentlyContinue
+    if (Test-HvVhdxMounted $VhdxPath) {
+        try { Dismount-HvVhdx $VhdxPath } catch { }
     }
-    if (-not (Get-VMHardDiskDrive -VM $vm | Where-Object Path -eq $VhdxPath)) {
+    if (-not (Get-HvAttachedDisk $vm $VhdxPath)) {
         Remove-Item $VhdxPath -Force -ErrorAction SilentlyContinue
     }
     throw

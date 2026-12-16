@@ -11,7 +11,7 @@ Die fertige `VmTransferDisk.exe` liegt unter **[Releases](../../releases)**. Sie
 ## Voraussetzungen
 
 - Start direkt auf dem **Hyper-V-Host**, mit Adminrechten (die EXE fragt selbst danach)
-- Hyper-V-PowerShell-Modul (bei der Hyper-V-Rolle normalerweise dabei). Falls es fehlt: `Install-WindowsFeature RSAT-Hyper-V-Tools` (Server) bzw. `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-Management-PowerShell` (Windows 10/11)
+- Hyper-V-PowerShell-Modul (bei der Hyper-V-Rolle normalerweise dabei). Fehlt es, bietet das Programm beim Start an, es per Klick zu installieren oder im **Notbetrieb über WMI** weiterzuarbeiten (funktioniert ohne Modul, ist aber weniger erprobt)
 - Windows Server mit Desktopdarstellung (auf **Server Core** läuft die GUI nicht, dort `VmTransferDisk.ps1` nutzen)
 - Windows PowerShell 5.1 (ab Server 2016 immer vorhanden)
 
@@ -38,7 +38,9 @@ Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
 .\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\Logs\SRV01
 ```
 
-Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepFile`.
+Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepFile`, `-UseWmi`.
+
+Fehlt das Hyper-V-Modul, wechselt das Skript automatisch in den Notbetrieb über WMI. Mit `-UseWmi` lässt sich der Notbetrieb auch erzwingen, z. B. zum Testen (`VmTransferDisk.exe -UseWmi` für die GUI).
 
 ## Dateien
 
@@ -46,6 +48,7 @@ Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepF
 |---|---|
 | `VmTransferDisk.ps1` | Kernlogik, auch per Kommandozeile nutzbar |
 | `VmTransferDiskGui.ps1` | Oberfläche (WPF) |
+| `HyperVBackend.psm1` | Hyper-V-Zugriff: Hyper-V-Modul oder Notbetrieb über WMI |
 | `Build.ps1` | Baut daraus `VmTransferDisk.exe` (PS2EXE, inkl. Icon) |
 | `icon.ico` | Programm-Icon |
 
