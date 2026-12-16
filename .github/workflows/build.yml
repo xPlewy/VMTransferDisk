@@ -1,0 +1,40 @@
+name: Build EXE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PS2EXE installieren
+        shell: powershell
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module ps2exe -Scope CurrentUser -Force
+
+      - name: EXE bauen
+        shell: powershell
+        run: .\Build.ps1
+
+      - name: EXE als Artefakt speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: VmTransferDisk
+          path: VmTransferDisk.exe
+
+      - name: EXE an Release anhaengen
+        if: github.event_name == 'release'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" VmTransferDisk.exe --clobber

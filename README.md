@@ -1,0 +1,64 @@
+# VM Transfer Disk
+
+Ein virtueller USB-Stick für Hyper-V: Das Tool legt eine temporäre VHDX an, kopiert deine Daten darauf und hängt sie an eine VM. So kommen Dateien in eine VM, die kein Netzwerk hat.
+
+![Oberfläche (Mockup)](docs/gui-mockup.png)
+
+## Download
+
+Die fertige `VmTransferDisk.exe` liegt unter **[Releases](../../releases)**. Sie braucht keine weiteren Dateien.
+
+## Voraussetzungen
+
+- Start direkt auf dem **Hyper-V-Host**, mit Adminrechten (die EXE fragt selbst danach)
+- Hyper-V-PowerShell-Modul: `Install-WindowsFeature RSAT-Hyper-V-Tools`
+- Windows Server mit Desktopdarstellung (auf **Server Core** läuft die GUI nicht, dort `VmTransferDisk.ps1` nutzen)
+- Windows PowerShell 5.1 (ab Server 2016 immer vorhanden)
+
+## Benutzung
+
+1. VM auswählen
+2. Ordner oder Dateien hinzufügen (Knopf oder Drag & Drop)
+3. **VHDX erstellen & anhängen** klicken
+4. **In der VM:** Windows Server schaltet neue Datenträger offline. `diskmgmt.msc` öffnen, Rechtsklick auf den neuen Datenträger > **Online**. Ein Neustart ist nicht nötig.
+5. Wenn du fertig bist: **Von VM abhängen**. Optional kopiert das Tool den Inhalt zurück auf den Host, danach löscht es die VHDX.
+
+Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
+
+## Kommandozeile
+
+```powershell
+# Daten in die VM
+.\VmTransferDisk.ps1 -VMName SRV01 -Source D:\Install\Patches, D:\Tools\setup.exe
+
+# Abhängen und VHDX löschen
+.\VmTransferDisk.ps1 -VMName SRV01 -Detach
+
+# Abhängen, Inhalt zurückkopieren
+.\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\Logs\SRV01
+```
+
+Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepFile`.
+
+## Dateien
+
+| Datei | Zweck |
+|---|---|
+| `VmTransferDisk.ps1` | Kernlogik, auch per Kommandozeile nutzbar |
+| `VmTransferDiskGui.ps1` | Oberfläche (WPF) |
+| `Build.ps1` | Baut daraus `VmTransferDisk.exe` (PS2EXE, inkl. Icon) |
+| `icon.ico` | Programm-Icon |
+
+## Selbst bauen
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Build.ps1
+```
+
+Die EXE wird außerdem bei jedem Push von GitHub Actions gebaut. Beim Veröffentlichen eines Releases wird sie automatisch an das Release angehängt.
+
+## Hinweise
+
+- Mit PS2EXE gebaute EXE-Dateien werden von Virenscannern manchmal fälschlich gemeldet.
+- Heruntergeladene EXE ggf. freigeben: Rechtsklick > Eigenschaften > **Zulassen**.
+- Im Hyper-V-Cluster zeigt das Tool nur die VMs des Knotens, auf dem es läuft.
