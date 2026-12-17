@@ -6,7 +6,7 @@ name: Build EXE
 # - Release created by hand:  build the EXE and attach it to the release.
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']   # releases are only created from main
   workflow_dispatch:
   release:
     types: [published]
