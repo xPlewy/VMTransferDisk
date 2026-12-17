@@ -4,6 +4,7 @@
       - default language = Windows display language (English on the runner)
       - -Language de / -Language en
       - the DE | EN toggle in the header switches live and is remembered for the next start
+      - the "get data out of the VM" mode switches the attach button and shows the hint
     Exits with code 1 if a check fails, so no release is created.
 #>
 param([string]$Exe = '.\VmTransferDisk.exe')
@@ -48,6 +49,29 @@ function Invoke-Button($App, [string]$Name) {
     if (-not $btn) { throw "Button '$Name' not found." }
     $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 1
+}
+
+function Select-Radio($App, [string]$Name) {
+    $cond = New-Object Windows.Automation.PropertyCondition($A::NameProperty, $Name)
+    $rb = $App.Window.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+    if (-not $rb) { throw "Radio button '$Name' not found." }
+    $rb.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Start-Sleep -Seconds 1
+}
+
+function Assert-Texts([string]$Case, $App, [string[]]$Expect, [string[]]$NotExpect) {
+    $texts = Get-Texts $App
+    $missing = @($Expect | Where-Object { $_ -notin $texts })
+    $wrong   = @($NotExpect | Where-Object { $_ -in $texts })
+    if ($missing.Count -or $wrong.Count) {
+        Write-Host "FAIL  $Case" -ForegroundColor Red
+        if ($missing.Count) { Write-Host "      missing:    $($missing -join ' | ')" }
+        if ($wrong.Count)   { Write-Host "      unexpected: $($wrong -join ' | ')" }
+        Write-Host "      window texts: $($texts -join ' | ')"
+        $script:failed++
+    } else {
+        Write-Host "OK    $Case" -ForegroundColor Green
+    }
 }
 
 function Assert-Language([string]$Case, $App, [string]$Lang) {
@@ -95,6 +119,13 @@ try {
     }
     Test-Case 'saved EN'     @()                  'en'
     Test-Case '-Language de wins over saved EN' @('-Language', 'de') 'de'
+    Test-Case 'mode: get data out of the VM' @('-Language', 'en') 'en' {
+        param($app)
+        Select-Radio $app 'Get data out of the VM (empty disk)'
+        Assert-Texts 'empty-disk mode' $app @('Create empty VHDX & attach', 'Afterwards copy the contents back to:') @('Create VHDX & attach', '+ Folder')
+        Select-Radio $app 'Copy data into the VM'
+        Assert-Texts 'back to copy-in mode' $app @('Create VHDX & attach', '+ Folder') @('Create empty VHDX & attach')
+    }
 } finally {
     Remove-Item $regPath -Recurse -Force -ErrorAction SilentlyContinue
 }

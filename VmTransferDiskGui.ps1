@@ -349,7 +349,7 @@ function Show-ModuleMissingDialog {
 }
 
 # ---------------------------------------------------------------- Notice after attaching
-function Show-AttachedDialog([string]$VmName, $Owner) {
+function Show-AttachedDialog([string]$VmName, $Owner, [switch]$Empty) {
     $stepXaml = {
         param($n, $inner)
         @"
@@ -365,6 +365,9 @@ function Show-AttachedDialog([string]$VmName, $Owner) {
     $steps = (& $stepXaml 1 '<Run Text="@@Att.Step1a@@"/><Run FontFamily="Cascadia Mono, Consolas" Background="#F1F5F9" Text="diskmgmt.msc"/><Run Text="@@Att.Step1b@@"/>') +
              (& $stepXaml 2 '<Run Text="@@Att.Step2a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step2b@@"/><Run Text="@@Att.Step2c@@"/>') +
              (& $stepXaml 3 '<Run Text="@@Att.Step3a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step3b@@"/><Run Text="@@Att.Step3c@@"/>')
+    if ($Empty) {
+        $steps += & $stepXaml 4 '<Run Text="@@Att.Step4a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step4b@@"/><Run Text="@@Att.Step4c@@"/>'
+    }
 
     $d = New-StyledWindow (@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -438,7 +441,7 @@ try {
 $mainXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VM Transfer Disk" Width="980" Height="760" MinWidth="820" MinHeight="620"
+        Title="VM Transfer Disk" Width="980" Height="800" MinWidth="820" MinHeight="660"
         WindowStartupLocation="CenterScreen" Background="#F1F5F9"
         FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A">
   <Window.Resources>
@@ -534,6 +537,10 @@ $mainXaml = @'
         <Border Grid.Column="0" Style="{StaticResource Card}">
           <DockPanel>
             <TextBlock DockPanel.Dock="Top" Text="@@Main.AttachTitle@@" Style="{StaticResource CardTitle}"/>
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+              <RadioButton Name="RbTo" GroupName="Mode" Content="@@Main.ModeTo@@" IsChecked="True" Margin="0,0,0,4"/>
+              <RadioButton Name="RbFrom" GroupName="Mode" Content="@@Main.ModeFrom@@"/>
+            </StackPanel>
 
             <Button DockPanel.Dock="Bottom" Name="BtnAttach" Style="{StaticResource Primary}" HorizontalAlignment="Right"
                     Margin="0,12,0,0" Content="@@Main.AttachButton@@"/>
@@ -545,14 +552,19 @@ $mainXaml = @'
               <TextBox Name="TxtSize" Text="10" Width="60" IsEnabled="False"/>
             </StackPanel>
 
-            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+            <StackPanel Name="PnlSourceButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
               <Button Name="BtnAddFolder" Style="{StaticResource Btn}" Content="@@Main.AddFolder@@"/>
               <Button Name="BtnAddFiles" Style="{StaticResource Btn}" Content="@@Main.AddFiles@@" Margin="8,0,0,0"/>
               <Button Name="BtnRemove" Style="{StaticResource Btn}" Content="@@Main.Remove@@" Margin="8,0,0,0"/>
               <TextBlock Style="{StaticResource Hint}" Text="@@Main.DropHint@@" VerticalAlignment="Center" Margin="12,0,0,0"/>
             </StackPanel>
 
-            <ListBox Name="LstSources" AllowDrop="True" SelectionMode="Extended" BorderBrush="#CBD5E1" Padding="4"/>
+            <Grid>
+              <ListBox Name="LstSources" AllowDrop="True" SelectionMode="Extended" BorderBrush="#CBD5E1" Padding="4"/>
+              <Border Name="PnlEmptyHint" Visibility="Collapsed" Background="#EFF6FF" CornerRadius="6" Padding="14,12" VerticalAlignment="Top">
+                <TextBlock Text="@@Main.EmptyHint@@" TextWrapping="Wrap"/>
+              </Border>
+            </Grid>
           </DockPanel>
         </Border>
 
@@ -741,7 +753,7 @@ $timer.Add_Tick({
         Receive-CoreOutput
         foreach ($e in $script:job.Streams.Error) { Write-Log (T 'Log.Error' $e) }
         Write-Log (T 'Log.Success')
-        if ($script:lastAction -eq 'Attach') { Show-AttachedDialog $script:lastVm $window }
+        if ($script:lastAction -eq 'Attach') { Show-AttachedDialog $script:lastVm $window -Empty:$script:lastEmpty }
     } catch {
         Receive-CoreOutput
         $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
@@ -789,6 +801,31 @@ $ui.LstSources.Add_Drop({
 })
 
 $ui.ChkAutoSize.Add_Click({ $ui.TxtSize.IsEnabled = -not $ui.ChkAutoSize.IsChecked })
+
+# Direction: copy data into the VM, or attach an empty disk to get data out of it
+function Set-TransferMode {
+    $from = [bool]$ui.RbFrom.IsChecked
+    $ui.LstSources.Visibility       = if ($from) { 'Collapsed' } else { 'Visible' }
+    $ui.PnlEmptyHint.Visibility     = if ($from) { 'Visible' } else { 'Collapsed' }
+    $ui.PnlSourceButtons.Visibility = if ($from) { 'Collapsed' } else { 'Visible' }
+    $ui.BtnAttach.SetResourceReference([Windows.Controls.ContentControl]::ContentProperty,
+        $(if ($from) { 'L_Main_AttachEmptyButton' } else { 'L_Main_AttachButton' }))
+    if ($from) {
+        # empty disk: the size has to be given, and the data comes back via copy-back
+        $ui.ChkAutoSize.IsChecked = $false
+        $ui.ChkAutoSize.IsEnabled = $false
+        $ui.TxtSize.IsEnabled = $true
+        if ($ui.TxtSize.Text -eq '10') { $ui.TxtSize.Text = '20' }
+        $ui.ChkCopyBack.IsChecked = $true
+        $ui.TxtCopyBack.IsEnabled = $true
+        $ui.BtnBrowseBack.IsEnabled = $true
+    } else {
+        $ui.ChkAutoSize.IsEnabled = $true
+        $ui.TxtSize.IsEnabled = -not $ui.ChkAutoSize.IsChecked
+    }
+}
+$ui.RbTo.Add_Checked({ Set-TransferMode })
+$ui.RbFrom.Add_Checked({ Set-TransferMode })
 $ui.ChkCopyBack.Add_Click({
     $on = [bool]$ui.ChkCopyBack.IsChecked
     $ui.TxtCopyBack.IsEnabled = $on; $ui.BtnBrowseBack.IsEnabled = $on
@@ -800,21 +837,23 @@ $ui.BtnBrowseBack.Add_Click({
 })
 
 $ui.BtnAttach.Add_Click({
-    if ($ui.LstSources.Items.Count -eq 0) {
+    $empty = [bool]$ui.RbFrom.IsChecked
+    if (-not $empty -and $ui.LstSources.Items.Count -eq 0) {
         Show-StyledMessage -Title (T 'Msg.NoDataTitle') -Kind Info -Owner $window -Message (T 'Msg.NoData') | Out-Null
         return
     }
     $size = 0
-    if (-not $ui.ChkAutoSize.IsChecked -and -not [int]::TryParse($ui.TxtSize.Text, [ref]$size)) {
+    if (-not $ui.ChkAutoSize.IsChecked -and (-not [int]::TryParse($ui.TxtSize.Text, [ref]$size) -or $size -le 0)) {
         Show-StyledMessage -Title (T 'Msg.SizeTitle') -Kind Warning -Owner $window -Message (T 'Msg.Size') | Out-Null
         return
     }
     Write-Log (T 'Log.AttachStart' (Get-SelectedVmName))
     $script:lastAction = 'Attach'
     $script:lastVm = Get-SelectedVmName
+    $script:lastEmpty = $empty
     Start-Core @{
         VMName   = Get-SelectedVmName
-        Source   = [string[]]@($ui.LstSources.Items)
+        Source   = $(if ($empty) { [string[]]@() } else { [string[]]@($ui.LstSources.Items) })
         SizeGB   = $size
         Label    = $ui.TxtLabel.Text.Trim()
         VhdxPath = $ui.TxtPath.Text.Trim()

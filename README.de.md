@@ -1,7 +1,7 @@
 # VM Transfer Disk
 
-**Dateien in eine Hyper-V-VM kopieren, ohne Netzwerk.**
-Ein virtueller USB-Stick für Hyper-V: Das Tool legt eine temporäre VHDX an, kopiert deine Dateien darauf und hängt sie an die VM. Danach hängt es die Disk wieder ab, kopiert den Inhalt auf Wunsch zurück auf den Host und löscht die VHDX.
+**Dateien in eine Hyper-V-VM kopieren oder aus ihr heraus, ohne Netzwerk.**
+Ein virtueller USB-Stick für Hyper-V: Das Tool legt eine temporäre VHDX an, kopiert deine Dateien darauf und hängt sie an die VM. Oder es hängt eine leere Disk an, du kopierst in der VM Dateien darauf, und das Tool holt sie auf den Host. Danach hängt es die Disk ab und löscht die VHDX.
 
 [English](README.md) | **Deutsch**
 
@@ -37,11 +37,20 @@ Die Oberfläche ist auf **Deutsch oder Englisch**. Sie folgt der Windows-Anzeige
 
 ## Benutzung
 
-1. VM auswählen
+**Daten in die VM bringen**
+
+1. VM auswählen, **Daten in die VM bringen** wählen
 2. Ordner oder Dateien hinzufügen (Knopf oder Drag & Drop)
 3. **VHDX erstellen & anhängen** klicken
 4. **In der VM:** Windows Server schaltet neue Datenträger offline. `diskmgmt.msc` öffnen, Rechtsklick auf den neuen Datenträger > **Online**. Ein Neustart ist nicht nötig.
-5. Wenn du fertig bist: **Von VM abhängen**. Optional kopiert das Tool den Inhalt zurück auf den Host, danach löscht es die VHDX.
+5. Wenn du fertig bist: **Von VM abhängen**. Das Tool löscht die VHDX.
+
+**Daten aus der VM holen**
+
+1. VM auswählen, **Daten aus der VM holen (leere Disk)** wählen und die Größe festlegen
+2. **Leere VHDX erstellen & anhängen** klicken
+3. **In der VM:** Disk online schalten (siehe oben) und die Daten darauf kopieren
+4. Rechts **Inhalt danach zurückkopieren nach** anhaken, Ordner auf dem Host wählen, **Von VM abhängen** klicken. Das Tool kopiert die Daten auf den Host und löscht die VHDX.
 
 Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
 
@@ -54,8 +63,9 @@ Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
 # Abhängen und VHDX löschen
 .\VmTransferDisk.ps1 -VMName SRV01 -Detach
 
-# Abhängen, Inhalt zurückkopieren
-.\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\Logs\SRV01
+# Daten aus der VM holen: leere 20-GB-Disk anhängen, in der VM Daten darauf kopieren, dann
+.\VmTransferDisk.ps1 -VMName SRV01 -SizeGB 20
+.\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\AusDerVM
 ```
 
 Weitere Parameter: `-SizeGB` (sonst automatisch), `-Label`, `-VhdxPath`, `-KeepFile`, `-UseWmi`, `-Language de|en`.
@@ -73,6 +83,7 @@ Fehlt das Hyper-V-Modul, wechselt das Skript automatisch in den Notbetrieb über
 | `Build.ps1` | Baut daraus `VmTransferDisk.exe` (PS2EXE, inkl. Icon) |
 | `icon.ico` | Programm-Icon |
 | `tests/Test-Ui.ps1` | UI-Test, läuft bei GitHub Actions nach jedem Build (schlägt er fehl, gibt es kein Release) |
+| `tests/Test-CopyBack.ps1` | Test für das Zurückkopieren mit einer echten VHDX, läuft ebenfalls nach jedem Build |
 
 ## Selbst bauen
 
