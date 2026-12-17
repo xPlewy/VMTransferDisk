@@ -36,9 +36,10 @@ function Stop-App($App) {
     if (-not $App.Process.HasExited) { Stop-Process -Id $App.Process.Id -Force; $App.Process.WaitForExit() }
 }
 
+# Names of all visible elements (UI Automation also lists collapsed ones, those report IsOffscreen)
 function Get-Texts($App) {
     @($App.Window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-      ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+      Where-Object { -not $_.Current.IsOffscreen } | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
 }
 
 function Invoke-Button($App, [string]$Name) {
