@@ -289,7 +289,10 @@ $combined = $gui
 foreach ($marker in $embeds.Keys) {
     if (-not $combined.Contains($marker)) { throw "Placeholder `"$marker`" not found in VmTransferDiskGui.ps1." }
     $e = $embeds[$marker]
-    $combined = $combined.Replace($marker, "`$$($e.Var) = @'`r`n$(Read-Source $e.File)`r`n'@")
+    # As Base64, so any file content works (e.g. a module with its own here-string)
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Read-Source $e.File))) -replace '(.{1,120})', "`$1`r`n"
+    $combined = $combined.Replace($marker,
+        "`$$($e.Var) = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((@'`r`n$b64'@) -replace '\s'))")
 }
 $tmp = Join-Path $here '_build_combined.ps1'
 [IO.File]::WriteAllText($tmp, $combined, [Text.UTF8Encoding]::new($true))
