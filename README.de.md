@@ -54,6 +54,16 @@ Die Oberfläche ist auf **Deutsch oder Englisch**. Sie folgt der Windows-Anzeige
 
 Vor dem Abhängen in der VM alle Dateien auf dem Laufwerk schließen.
 
+**Direkt aus der VM auf den Host (ohne Disk)**
+
+Dateien gehen über Hyper-V-Sockets (VMBus) direkt aus der VM in einen Ordner auf dem Host, ohne Netzwerk, ohne Disk und ohne Datenträgerverwaltung.
+
+1. **Auf dem Host:** VM wählen, Reiter **Direkt aus der VM (ohne Disk)** öffnen, Zielordner wählen, **Empfangen starten** klicken
+2. **In der VM:** `VmTransferDisk.exe` in die VM bringen (z. B. mit der Transfer-Disk) und starten. Ohne Hyper-V öffnet sich automatisch das **Gastfenster**.
+3. Dateien oder Ordner hinzufügen, optional einen Unterordner angeben, **An den Host senden** klicken. Die Dateien liegen sofort im Zielordner auf dem Host.
+
+Voraussetzung: Windows Server 2016 / Windows 10 oder neuer auf dem Host und in der VM. Aus Sicherheitsgründen kann die VM nur in den auf dem Host gewählten Zielordner schreiben, und nur solange der Empfang läuft. Verbindungen von anderen VMs werden abgelehnt. Für Linux-VMs die Transfer-Disk nutzen.
+
 ## Kommandozeile
 
 ```powershell
@@ -79,11 +89,13 @@ Fehlt das Hyper-V-Modul, wechselt das Skript automatisch in den Notbetrieb über
 | `VmTransferDisk.ps1` | Kernlogik, auch per Kommandozeile nutzbar |
 | `VmTransferDiskGui.ps1` | Oberfläche (WPF) |
 | `HyperVBackend.psm1` | Hyper-V-Zugriff: Hyper-V-Modul oder Notbetrieb über WMI |
+| `DirectTransfer.psm1` | Direktübertragung VM → Host über Hyper-V-Sockets |
 | `Localization.psm1` | Alle Texte auf Englisch und Deutsch |
 | `Build.ps1` | Baut daraus `VmTransferDisk.exe` (PS2EXE, inkl. Icon) |
 | `icon.ico` | Programm-Icon |
 | `tests/Test-Ui.ps1` | UI-Test, läuft bei GitHub Actions nach jedem Build (schlägt er fehl, gibt es kein Release) |
 | `tests/Test-CopyBack.ps1` | Test für das Zurückkopieren mit einer echten VHDX, läuft ebenfalls nach jedem Build |
+| `tests/Test-Direct.ps1` | Test der Direktübertragung (Pfadprüfung, Protokoll, echter Hyper-V-Socket über Loopback) |
 
 ## Selbst bauen
 

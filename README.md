@@ -54,6 +54,16 @@ The user interface is in **English or German**. It follows the Windows display l
 
 Close all files on the drive inside the VM before detaching.
 
+**Direct from the VM to the host (no disk)**
+
+Files go straight from the VM to a folder on the host over Hyper-V sockets (VMBus), without network, without a disk and without Disk Management.
+
+1. **On the host:** select the VM, open the tab **Direct from the VM (no disk)**, choose the target folder, click **Start receiving**
+2. **Inside the VM:** copy `VmTransferDisk.exe` into the VM (e.g. with the transfer disk) and start it. Without Hyper-V it opens the **guest window** automatically.
+3. Add files or folders, optionally a subfolder, click **Send to host**. The files arrive in the target folder on the host right away.
+
+Requires Windows Server 2016 / Windows 10 or newer on the host and in the VM. For security, the VM can only write into the target folder chosen on the host, and only while receiving is running. Connections from other VMs are rejected. For Linux VMs, use the transfer disk.
+
 ## Command line
 
 ```powershell
@@ -79,11 +89,13 @@ Without the Hyper-V module the script switches to fallback mode via WMI automati
 | `VmTransferDisk.ps1` | Core logic, also usable from the command line |
 | `VmTransferDiskGui.ps1` | User interface (WPF) |
 | `HyperVBackend.psm1` | Hyper-V access: Hyper-V module or fallback mode via WMI |
+| `DirectTransfer.psm1` | Direct transfer VM → host over Hyper-V sockets |
 | `Localization.psm1` | All texts in English and German |
 | `Build.ps1` | Builds `VmTransferDisk.exe` (PS2EXE, including the icon) |
 | `icon.ico` | Program icon |
 | `tests/Test-Ui.ps1` | UI smoke test, run by GitHub Actions after every build (no release if it fails) |
 | `tests/Test-CopyBack.ps1` | Copy-back test with a real VHDX, also run after every build |
+| `tests/Test-Direct.ps1` | Direct transfer test (path checks, protocol, real Hyper-V socket over loopback) |
 
 ## Build it yourself
 
