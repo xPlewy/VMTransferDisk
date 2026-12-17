@@ -5,6 +5,7 @@
       - -Language de / -Language en
       - the DE | EN toggle in the header switches live and is remembered for the next start
       - the "get data out of the VM" mode switches the attach button and shows the hint
+      - the tab "Direct from the VM (no disk)" and the guest window (-Mode Guest)
     Exits with code 1 if a check fails, so no release is created.
 #>
 param([string]$Exe = '.\VmTransferDisk.exe')
@@ -120,6 +121,20 @@ try {
     }
     Test-Case 'saved EN'     @()                  'en'
     Test-Case '-Language de wins over saved EN' @('-Language', 'de') 'de'
+    Test-Case 'tab: direct from the VM' @('-Language', 'en') 'en' {
+        param($app)
+        Invoke-Button $app 'Direct from the VM (no disk)'
+        Assert-Texts 'direct tab' $app @('Receive files directly from the VM', 'Target folder on the host', 'Start receiving', 'Not receiving') @('Create VHDX & attach')
+        Invoke-Button $app 'With transfer disk'
+        Assert-Texts 'back to the disk tab' $app @('Create VHDX & attach') @('Start receiving')
+    }
+    $app = Start-App @('-Mode', 'Guest', '-Language', 'en')
+    try {
+        Assert-Texts 'guest window (en)' $app @('Send to the host', 'Send to host', 'Subfolder on the host (optional):', '+ Folder') @('Create VHDX & attach')
+        Invoke-Button $app 'DE'
+        Assert-Texts 'guest window after clicking DE' $app @('An den Host senden', 'Unterordner auf dem Host (optional):', '+ Ordner') @('Send to host')
+    } finally { Stop-App $app }
+    Remove-Item $regPath -Recurse -Force -ErrorAction SilentlyContinue
     Test-Case 'mode: get data out of the VM' @('-Language', 'en') 'en' {
         param($app)
         Select-Radio $app 'Get data out of the VM (empty disk)'

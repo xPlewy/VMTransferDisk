@@ -154,6 +154,49 @@ $script:Strings = @{
         'Hv.ActInsert'       = 'Inserting the VHDX'
         'Hv.ActEject'        = 'Ejecting the VHDX'
         'Hv.ActRemoveDrive'  = 'Removing the drive'
+
+        # ---- Direct transfer (host)
+        'Tab.Disk'           = 'With transfer disk'
+        'Tab.Direct'         = 'Direct from the VM (no disk)'
+        'Direct.Title'       = 'Receive files directly from the VM'
+        'Direct.Hint'        = 'Files come straight from the selected VM over Hyper-V (VMBus), without network and without a disk. Start receiving here, then start VM Transfer Disk inside the VM, pick the files and click "Send to host".'
+        'Direct.TargetLabel' = 'Target folder on the host'
+        'Direct.Start'       = 'Start receiving'
+        'Direct.Stop'        = 'Stop receiving'
+        'Direct.Off'         = 'Not receiving'
+        'Direct.On'          = "Receiving from '{0}' into {1}"
+        'Direct.Requirements' = 'Requires Windows Server 2016 / Windows 10 or newer on the host and in the VM. The VM can only write into the target folder chosen here, and only while receiving is running.'
+        'Direct.NoFolderTitle' = 'Target folder missing'
+        'Direct.NoFolder'    = 'Please choose a target folder on the host.'
+        'Direct.FailedTitle' = 'Receiving could not be started'
+        'Log.RecvStart'      = "Receiving from '{0}' into {1} …"
+        'Log.RecvStop'       = 'Receiving stopped.'
+        'Recv.Connected'     = 'Connection from the VM, receiving files …'
+        'Recv.File'          = 'Received: {0} ({1})'
+        'Recv.Done'          = 'Done: {0} file(s), {1}.'
+        'Recv.Rejected'      = 'Connection from another VM rejected ({0}).'
+        'Recv.Error'         = 'Receive error: {0}'
+        'Recv.Failed'        = 'Receiving stopped because of an error: {0}'
+
+        # ---- Direct transfer (guest)
+        'Guest.Subtitle'     = 'Guest mode – send files from this VM to the Hyper-V host'
+        'Guest.Info'         = 'This VM: {0}   ·   Host: {1}'
+        'Guest.Title'        = 'Send to the host'
+        'Guest.Hint'         = 'On the host, VM Transfer Disk must be receiving: select this VM, tab "Direct from the VM (no disk)" > "Start receiving". The files are saved in the target folder chosen there.'
+        'Guest.SubFolder'    = 'Subfolder on the host (optional):'
+        'Guest.Send'         = 'Send to host'
+        'Guest.Ready'        = 'Ready. Add files or folders and click "Send to host".'
+        'Guest.DoneTitle'    = 'Files sent'
+        'Guest.Done'         = 'The host received {0} file(s).'
+        'Guest.NoHostTitle'  = 'The host is not receiving'
+        'Guest.NoHost'       = 'The host did not answer. On the host, start VM Transfer Disk, select this VM, open "Direct from the VM (no disk)" and click "Start receiving". Then try again.'
+        'Guest.FailedTitle'  = 'Transfer failed'
+        'Send.Start'         = 'Sending {0} file(s) to the host …'
+        'Send.File'          = 'Sent: {0} ({1})'
+        'Send.Skipped'       = 'Skipped (not readable): {0} – {1}'
+        'Send.Done'          = 'Done: the host received {0} file(s).'
+        'Send.NoHost'        = 'The host is not receiving ({0}).'
+        'Send.Error'         = 'Transfer failed: {0}'
     }
 
     de = @{
@@ -299,6 +342,49 @@ $script:Strings = @{
         'Hv.ActInsert'       = 'VHDX einlegen'
         'Hv.ActEject'        = 'VHDX auswerfen'
         'Hv.ActRemoveDrive'  = 'Laufwerk entfernen'
+
+        # ---- Direktübertragung (Host)
+        'Tab.Disk'           = 'Mit Transfer-Disk'
+        'Tab.Direct'         = 'Direkt aus der VM (ohne Disk)'
+        'Direct.Title'       = 'Dateien direkt aus der VM empfangen'
+        'Direct.Hint'        = 'Die Dateien kommen über Hyper-V (VMBus) direkt aus der gewählten VM, ohne Netzwerk und ohne Disk. Hier „Empfangen starten“, dann in der VM VM Transfer Disk starten, Dateien auswählen und „An den Host senden“ klicken.'
+        'Direct.TargetLabel' = 'Zielordner auf dem Host'
+        'Direct.Start'       = 'Empfangen starten'
+        'Direct.Stop'        = 'Empfangen beenden'
+        'Direct.Off'         = 'Empfang aus'
+        'Direct.On'          = "Empfange von '{0}' nach {1}"
+        'Direct.Requirements' = 'Voraussetzung: Windows Server 2016 / Windows 10 oder neuer auf dem Host und in der VM. Die VM kann nur in den hier gewählten Zielordner schreiben, und nur solange der Empfang läuft.'
+        'Direct.NoFolderTitle' = 'Zielordner fehlt'
+        'Direct.NoFolder'    = 'Bitte einen Zielordner auf dem Host wählen.'
+        'Direct.FailedTitle' = 'Empfang konnte nicht gestartet werden'
+        'Log.RecvStart'      = "Empfange von '{0}' nach {1} …"
+        'Log.RecvStop'       = 'Empfang beendet.'
+        'Recv.Connected'     = 'Verbindung von der VM, empfange Dateien …'
+        'Recv.File'          = 'Empfangen: {0} ({1})'
+        'Recv.Done'          = 'Fertig: {0} Datei(en), {1}.'
+        'Recv.Rejected'      = 'Verbindung von einer anderen VM abgelehnt ({0}).'
+        'Recv.Error'         = 'Fehler beim Empfangen: {0}'
+        'Recv.Failed'        = 'Empfang wegen eines Fehlers beendet: {0}'
+
+        # ---- Direktübertragung (Gast)
+        'Guest.Subtitle'     = 'Gastmodus – Dateien aus dieser VM an den Hyper-V-Host senden'
+        'Guest.Info'         = 'Diese VM: {0}   ·   Host: {1}'
+        'Guest.Title'        = 'An den Host senden'
+        'Guest.Hint'         = 'Auf dem Host muss VM Transfer Disk empfangen: diese VM wählen, Reiter „Direkt aus der VM (ohne Disk)“ > „Empfangen starten“. Die Dateien landen im dort gewählten Zielordner.'
+        'Guest.SubFolder'    = 'Unterordner auf dem Host (optional):'
+        'Guest.Send'         = 'An den Host senden'
+        'Guest.Ready'        = 'Bereit. Dateien oder Ordner hinzufügen und „An den Host senden“ klicken.'
+        'Guest.DoneTitle'    = 'Dateien gesendet'
+        'Guest.Done'         = 'Der Host hat {0} Datei(en) empfangen.'
+        'Guest.NoHostTitle'  = 'Der Host empfängt nicht'
+        'Guest.NoHost'       = 'Der Host hat nicht geantwortet. Auf dem Host VM Transfer Disk starten, diese VM wählen, „Direkt aus der VM (ohne Disk)“ öffnen und „Empfangen starten“ klicken. Dann erneut versuchen.'
+        'Guest.FailedTitle'  = 'Übertragung fehlgeschlagen'
+        'Send.Start'         = 'Sende {0} Datei(en) an den Host …'
+        'Send.File'          = 'Gesendet: {0} ({1})'
+        'Send.Skipped'       = 'Übersprungen (nicht lesbar): {0} – {1}'
+        'Send.Done'          = 'Fertig: Der Host hat {0} Datei(en) empfangen.'
+        'Send.NoHost'        = 'Der Host empfängt nicht ({0}).'
+        'Send.Error'         = 'Übertragung fehlgeschlagen: {0}'
     }
 }
 
