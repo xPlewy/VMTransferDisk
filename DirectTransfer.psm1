@@ -409,9 +409,10 @@ function Start-DirectSender([string[]]$Paths, [string]$SubFolder = '', [guid]$Ta
     $s
 }
 
-# Does this machine run Hyper-V (host)?
+# Does this machine run Hyper-V (host)? The Hyper-V management service is the criterion:
+# the PowerShell module alone can also be installed inside a VM (management tools).
 function Test-HyperVHost {
-    [bool](Get-Module -ListAvailable -Name Hyper-V) -or [bool](Get-Service vmms -ErrorAction SilentlyContinue)
+    [bool](Get-Service vmms -ErrorAction SilentlyContinue)
 }
 
 # Is this machine a Hyper-V VM?

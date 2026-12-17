@@ -21,6 +21,8 @@ $english = 'Create VHDX & attach', 'Virtual machine', 'Detach from VM', 'Log'
 $german  = 'VHDX erstellen & anhängen', 'Virtuelle Maschine', 'Von VM abhängen', 'Protokoll'
 
 function Start-App([string[]]$ExeArgs) {
+    # The runner is itself a VM: host-window cases run explicitly in host mode
+    if ($ExeArgs -notcontains '-Mode') { $ExeArgs = @('-Mode', 'Host') + $ExeArgs }
     $p = if ($ExeArgs) { Start-Process $exePath -ArgumentList $ExeArgs -PassThru } else { Start-Process $exePath -PassThru }
     $cond = New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
     $w = $null
@@ -106,6 +108,7 @@ function Test-Case([string]$Case, [string[]]$ExeArgs, [string]$Lang, [scriptbloc
 Remove-Item $regPath -Recurse -Force -ErrorAction SilentlyContinue
 try {
     Write-Host "UI culture of the runner: $([Globalization.CultureInfo]::CurrentUICulture.Name)"
+    Write-Host "Runner: vmms service: $([bool](Get-Service vmms -ErrorAction SilentlyContinue)), Hyper-V module: $([bool](Get-Module -ListAvailable Hyper-V))"
     Test-Case 'default'      @()                  'en'
     Test-Case '-Language de' @('-Language', 'de') 'de'
     Test-Case '-Language en' @('-Language', 'en') 'en'

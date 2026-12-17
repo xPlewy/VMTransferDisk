@@ -140,7 +140,7 @@ $script:Strings = @{
 
         # ---- Hyper-V access (HyperVBackend.psm1)
         'Hv.NeedPs51'        = 'Fallback mode via WMI requires Windows PowerShell 5.1 (powershell.exe).'
-        'Hv.NoWmi'           = 'Hyper-V WMI interface not found. Is the program running on a Hyper-V host?'
+        'Hv.NoWmi'           = 'No Hyper-V on this computer. Run the program on the Hyper-V host. Inside a VM, start VmTransferDisk.exe: it opens the guest mode to send files to the host.'
         'Hv.JobFailed'       = '{0} failed: {1} (code {2})'
         'Hv.WmiCode'         = '{0} failed (WMI code {1}).'
         'Hv.NoPool'          = 'Resource pool for {0} not found.'
@@ -191,6 +191,9 @@ $script:Strings = @{
         'Guest.NoHostTitle'  = 'The host is not receiving'
         'Guest.NoHost'       = 'The host did not answer. On the host, start VM Transfer Disk, select this VM, open "Direct from the VM (no disk)" and click "Start receiving". Then try again.'
         'Guest.FailedTitle'  = 'Transfer failed'
+        'Guest.FailedHint'   = 'Check on the host that this VM is selected and receiving is running. The host log shows the reason, e.g. "Connection from another VM rejected".'
+        'Direct.UnavailableTitle' = 'Direct transfer not available'
+        'Direct.Unavailable' = 'The direct transfer could not be loaded on this computer: {0}'
         'Send.Start'         = 'Sending {0} file(s) to the host …'
         'Send.File'          = 'Sent: {0} ({1})'
         'Send.Skipped'       = 'Skipped (not readable): {0} – {1}'
@@ -328,7 +331,7 @@ $script:Strings = @{
 
         # ---- Hyper-V-Zugriff (HyperVBackend.psm1)
         'Hv.NeedPs51'        = 'Der Notbetrieb über WMI braucht Windows PowerShell 5.1 (powershell.exe).'
-        'Hv.NoWmi'           = 'Hyper-V-WMI-Schnittstelle nicht gefunden. Läuft das Programm auf einem Hyper-V-Host?'
+        'Hv.NoWmi'           = 'Kein Hyper-V auf diesem Rechner. Das Programm auf dem Hyper-V-Host starten. In einer VM VmTransferDisk.exe starten: Es öffnet den Gastmodus, um Dateien an den Host zu senden.'
         'Hv.JobFailed'       = '{0} fehlgeschlagen: {1} (Code {2})'
         'Hv.WmiCode'         = '{0} fehlgeschlagen (WMI-Code {1}).'
         'Hv.NoPool'          = 'Ressourcenpool für {0} nicht gefunden.'
@@ -379,6 +382,9 @@ $script:Strings = @{
         'Guest.NoHostTitle'  = 'Der Host empfängt nicht'
         'Guest.NoHost'       = 'Der Host hat nicht geantwortet. Auf dem Host VM Transfer Disk starten, diese VM wählen, „Direkt aus der VM (ohne Disk)“ öffnen und „Empfangen starten“ klicken. Dann erneut versuchen.'
         'Guest.FailedTitle'  = 'Übertragung fehlgeschlagen'
+        'Guest.FailedHint'   = 'Auf dem Host prüfen, ob diese VM gewählt ist und der Empfang läuft. Das Protokoll auf dem Host zeigt den Grund, z. B. „Verbindung von einer anderen VM abgelehnt“.'
+        'Direct.UnavailableTitle' = 'Direktübertragung nicht verfügbar'
+        'Direct.Unavailable' = 'Die Direktübertragung konnte auf diesem Rechner nicht geladen werden: {0}'
         'Send.Start'         = 'Sende {0} Datei(en) an den Host …'
         'Send.File'          = 'Gesendet: {0} ({1})'
         'Send.Skipped'       = 'Übersprungen (nicht lesbar): {0} – {1}'

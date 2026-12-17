@@ -42,7 +42,16 @@ $DirectScript  = $DirectScript.TrimStart([char]0xFEFF)
 New-Module -Name Localization -ScriptBlock ([scriptblock]::Create($LocScript)) | Import-Module -Global
 # Priority: -Language > language saved from the header toggle > Windows display language
 if ($Language) { Set-UiLanguage $Language } else { Set-UiLanguage (Get-SavedUiLanguage) }
-New-Module -Name DirectTransfer -ScriptBlock ([scriptblock]::Create($DirectScript)) | Import-Module -Global
+# Direct transfer is optional: if it cannot be loaded (e.g. blocked by a security policy),
+# the rest of the program still works and the direct transfer shows why it is not available.
+$script:directError = $null
+try {
+    New-Module -Name DirectTransfer -ScriptBlock ([scriptblock]::Create($DirectScript)) | Import-Module -Global -ErrorAction Stop
+} catch {
+    $script:directError = $_.Exception.Message
+}
+function Test-VmGuestSafe { if ($script:directError) { $false } else { Test-HyperVGuest } }
+function Test-VmHostSafe { if ($script:directError) { [bool](Get-Service vmms -ErrorAction SilentlyContinue) } else { Test-HyperVHost } }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
@@ -581,7 +590,7 @@ function Show-GuestWindow {
         } elseif ($noHost) {
             Show-StyledMessage -Title (T 'Guest.NoHostTitle') -Kind Warning -Owner $gw -Message (T 'Guest.NoHost') | Out-Null
         } else {
-            Show-StyledMessage -Title (T 'Guest.FailedTitle') -Kind Error -Owner $gw -Message ([string]$err) | Out-Null
+            Show-StyledMessage -Title (T 'Guest.FailedTitle') -Kind Error -Owner $gw -Message ([string]$err + "`n`n" + (T 'Guest.FailedHint')) | Out-Null
         }
     })
 
@@ -637,7 +646,11 @@ function Show-GuestWindow {
 }
 
 # Inside a Hyper-V VM (no Hyper-V on this machine): guest mode instead of the host window
-if ($Mode -eq 'Guest' -or (-not $Mode -and -not $UseWmi -and -not (Test-HyperVHost) -and (Test-HyperVGuest))) {
+if ($Mode -eq 'Guest' -or (-not $Mode -and -not $UseWmi -and -not (Test-VmHostSafe) -and (Test-VmGuestSafe))) {
+    if ($script:directError) {
+        Show-StyledMessage -Title (T 'Direct.UnavailableTitle') -Kind Error -Message (T 'Direct.Unavailable' $script:directError) | Out-Null
+        return
+    }
     Show-GuestWindow
     return
 }
@@ -902,7 +915,11 @@ function Get-SelectedVmName { [string]$ui.CmbVm.SelectedItem }
 function Update-VmList {
     $current = Get-SelectedVmName
     $ui.CmbVm.Items.Clear()
-    Get-HvVm | Sort-Object Name | ForEach-Object { [void]$ui.CmbVm.Items.Add($_.Name) }
+    try {
+        Get-HvVm | Sort-Object Name | ForEach-Object { [void]$ui.CmbVm.Items.Add($_.Name) }
+    } catch {
+        Write-Log (T 'Log.Error' $_.Exception.Message)
+    }
     if ($current -and $ui.CmbVm.Items.Contains($current)) { $ui.CmbVm.SelectedItem = $current }
     elseif ($ui.CmbVm.Items.Count) { $ui.CmbVm.SelectedIndex = 0 }
 }
@@ -912,13 +929,14 @@ function Update-Status {
     $path = $ui.TxtPath.Text.Trim()
     $attached = $null; $exists = $false
 
-    if ($name) {
-        $vm = Get-HvVm -Name $name
+    $vm = $null
+    if ($name) { try { $vm = Get-HvVm -Name $name } catch { Write-Log (T 'Log.Error' $_.Exception.Message) } }
+    if ($vm) {
         $ui.TxtState.Text = "$($vm.State)"
         $ui.BadgeState.Background = & $brush $(if ($vm.State -eq 'Running') { '#DCFCE7' } else { '#E2E8F0' })
         $ui.TxtState.Foreground  = & $brush $(if ($vm.State -eq 'Running') { '#166534' } else { '#334155' })
         if ($path) {
-            $attached = Get-HvAttachedDisk $vm $path
+            try { $attached = Get-HvAttachedDisk $vm $path } catch { Write-Log (T 'Log.Error' $_.Exception.Message) }
             $exists = Test-Path $path
         }
     } else {
@@ -1016,6 +1034,7 @@ $ui.CmbVm.Add_SelectionChanged({
     Update-Status
 })
 $ui.TxtPath.Add_LostFocus({ Update-Status })
+$ui.CmbVm.Add_SelectionChanged({ if (Get-Command Update-ReceiveUi -ErrorAction SilentlyContinue) { Update-ReceiveUi } })
 $ui.BtnLangDe.Add_Click({ Switch-UiLanguage 'de' })
 $ui.BtnLangEn.Add_Click({ Switch-UiLanguage 'en' })
 $ui.BtnRefresh.Add_Click({ Update-VmList; Update-Status })
@@ -1147,6 +1166,11 @@ function Update-ReceiveUi {
     $ui.TxtRecvStatus.Text = if ($on) { T 'Direct.On' $script:receiverVm $ui.TxtRecvFolder.Text } else { T 'Direct.Off' }
     $ui.DotRecv.Fill = & $brush $(if ($on) { '#16A34A' } else { '#94A3B8' })
     foreach ($c in 'TxtRecvFolder', 'BtnBrowseRecv', 'CmbVm', 'BtnRefresh') { $ui[$c].IsEnabled = -not $on -and -not $script:busy }
+    $ui.BtnReceive.IsEnabled = $on -or ([bool](Get-SelectedVmName) -and -not $script:directError)
+    if ($script:directError) {
+        $ui.TxtRecvStatus.Text = T 'Direct.Unavailable' $script:directError
+        $ui.DotRecv.Fill = & $brush '#DC2626'
+    }
 }
 
 function Stop-Receiving {
