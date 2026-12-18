@@ -283,7 +283,6 @@ $embeds = [ordered]@{
     '# <<CORE-EMBED>>'    = @{ Var = 'CoreScript';    File = 'VmTransferDisk.ps1' }
     '# <<BACKEND-EMBED>>' = @{ Var = 'BackendScript'; File = 'HyperVBackend.psm1' }
     '# <<LOC-EMBED>>'     = @{ Var = 'LocScript';     File = 'Localization.psm1' }
-    '# <<DIRECT-EMBED>>'  = @{ Var = 'DirectScript';  File = 'DirectTransfer.psm1' }
 }
 $combined = $gui
 foreach ($marker in $embeds.Keys) {

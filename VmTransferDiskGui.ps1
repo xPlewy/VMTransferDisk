@@ -5,8 +5,6 @@
     Run directly:        right-click > "Run with PowerShell" (asks for admin rights)
     Build the EXE:       .\Build.ps1
     Test fallback mode:  VmTransferDisk.exe -UseWmi      (or .\VmTransferDiskGui.ps1 -UseWmi)
-    Guest mode:          started inside a Hyper-V VM (no Hyper-V there) the program opens the guest window
-                         to send files directly to the host; force it with -Mode Guest
     Force a language:    VmTransferDisk.exe -Language en (or de)
                          Otherwise: language chosen in the header (DE | EN), else the Windows display language
 #>
@@ -16,42 +14,25 @@ param(
 
     # Display language: de or en (default: Windows display language)
     [ValidateSet('', 'de', 'en')]
-    [string]$Language = '',
-
-    # Host (Hyper-V host window) or Guest (send files from a VM). Default: detected automatically
-    [ValidateSet('', 'Host', 'Guest')]
-    [string]$Mode = ''
+    [string]$Language = ''
 )
 
 # When building the EXE, VmTransferDisk.ps1, HyperVBackend.psm1 and Localization.psm1 are embedded here (see Build.ps1)
 # <<CORE-EMBED>>
 # <<BACKEND-EMBED>>
 # <<LOC-EMBED>>
-# <<DIRECT-EMBED>>
 function Read-SiblingFile([string]$Name) { [IO.File]::ReadAllText((Join-Path $PSScriptRoot $Name), [Text.Encoding]::UTF8) }
 if (-not $CoreScript)    { $CoreScript    = Read-SiblingFile 'VmTransferDisk.ps1' }
 if (-not $BackendScript) { $BackendScript = Read-SiblingFile 'HyperVBackend.psm1' }
 if (-not $LocScript)     { $LocScript     = Read-SiblingFile 'Localization.psm1' }
-if (-not $DirectScript)  { $DirectScript  = Read-SiblingFile 'DirectTransfer.psm1' }
 $CoreScript    = $CoreScript.TrimStart([char]0xFEFF)
 $BackendScript = $BackendScript.TrimStart([char]0xFEFF)
 $LocScript     = $LocScript.TrimStart([char]0xFEFF)
-$DirectScript  = $DirectScript.TrimStart([char]0xFEFF)
 
 # Texts first, every window and message uses them
 New-Module -Name Localization -ScriptBlock ([scriptblock]::Create($LocScript)) | Import-Module -Global
 # Priority: -Language > language saved from the header toggle > Windows display language
 if ($Language) { Set-UiLanguage $Language } else { Set-UiLanguage (Get-SavedUiLanguage) }
-# Direct transfer is optional: if it cannot be loaded (e.g. blocked by a security policy),
-# the rest of the program still works and the direct transfer shows why it is not available.
-$script:directError = $null
-try {
-    New-Module -Name DirectTransfer -ScriptBlock ([scriptblock]::Create($DirectScript)) | Import-Module -Global -ErrorAction Stop
-} catch {
-    $script:directError = $_.Exception.Message
-}
-function Test-VmGuestSafe { if ($script:directError) { $false } else { Test-HyperVGuest } }
-function Test-VmHostSafe { if ($script:directError) { [bool](Get-Service vmms -ErrorAction SilentlyContinue) } else { Test-HyperVHost } }
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
@@ -109,12 +90,6 @@ $Styles = @'
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="18,10"/>
     </Style>
-    <Style x:Key="TabBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#334155"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Padding" Value="14,6"/>
-    </Style>
     <Style x:Key="LangBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="#BFDBFE"/>
@@ -135,23 +110,6 @@ function New-StyledWindow([string]$Xaml) {
     $named = @{}
     $x.SelectNodes('//*[@Name]') | ForEach-Object { $named[$_.Name] = $w.FindName($_.Name) }
     @{ Window = $w; Ui = $named }
-}
-
-# Texts as DynamicResources (L_<key>), so the language can be switched live in a window
-function ConvertTo-DynamicXaml([string]$Xaml) {
-    [regex]::Replace($Xaml, '@@([\w.]+)@@', { param($m) '{DynamicResource L_' + $m.Groups[1].Value.Replace('.', '_') + '}' })
-}
-
-function Update-WindowTexts($W) {
-    foreach ($k in Get-UiTextKeys) { $W.Resources['L_' + $k.Replace('.', '_')] = T $k }
-}
-
-function Set-LanguageButtons($De, $En) {
-    foreach ($b in @(@{ Btn = $De; Lang = 'de' }, @{ Btn = $En; Lang = 'en' })) {
-        $on = $b.Lang -eq (Get-UiLanguage)
-        $b.Btn.Background = & $brush $(if ($on) { '#FFFFFF' } else { '#00FFFFFF' })
-        $b.Btn.Foreground = & $brush $(if ($on) { '#1E3A8A' } else { '#BFDBFE' })
-    }
 }
 
 # ---------------------------------------------------------------- Messages in the program design
@@ -391,7 +349,7 @@ function Show-ModuleMissingDialog {
 }
 
 # ---------------------------------------------------------------- Notice after attaching
-function Show-AttachedDialog([string]$VmName, $Owner, [switch]$Empty) {
+function Show-AttachedDialog([string]$VmName, $Owner) {
     $stepXaml = {
         param($n, $inner)
         @"
@@ -407,9 +365,6 @@ function Show-AttachedDialog([string]$VmName, $Owner, [switch]$Empty) {
     $steps = (& $stepXaml 1 '<Run Text="@@Att.Step1a@@"/><Run FontFamily="Cascadia Mono, Consolas" Background="#F1F5F9" Text="diskmgmt.msc"/><Run Text="@@Att.Step1b@@"/>') +
              (& $stepXaml 2 '<Run Text="@@Att.Step2a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step2b@@"/><Run Text="@@Att.Step2c@@"/>') +
              (& $stepXaml 3 '<Run Text="@@Att.Step3a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step3b@@"/><Run Text="@@Att.Step3c@@"/>')
-    if ($Empty) {
-        $steps += & $stepXaml 4 '<Run Text="@@Att.Step4a@@"/><Run FontWeight="SemiBold" Text="@@Att.Step4b@@"/><Run Text="@@Att.Step4c@@"/>'
-    }
 
     $d = New-StyledWindow (@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -461,200 +416,6 @@ __STEPS__
     [void]$w.ShowDialog()
 }
 
-# ---------------------------------------------------------------- Guest mode (inside a VM): send files to the host
-function Show-GuestWindow {
-    $xamlText = ConvertTo-DynamicXaml @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VM Transfer Disk" Width="820" Height="680" MinWidth="680" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="#F1F5F9"
-        FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A">
-  <Window.Resources>
-<!--STYLES-->
-  </Window.Resources>
-  <Grid>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-    </Grid.RowDefinitions>
-    <Border Grid.Row="0" Padding="24,18">
-      <Border.Background>
-        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-          <GradientStop Color="#1E3A8A" Offset="0"/>
-          <GradientStop Color="#2563EB" Offset="1"/>
-        </LinearGradientBrush>
-      </Border.Background>
-      <DockPanel>
-        <Border DockPanel.Dock="Right" VerticalAlignment="Center" Background="#1E40AF" CornerRadius="8" Padding="3" ToolTip="@@Main.LangTip@@">
-          <StackPanel Orientation="Horizontal">
-            <Button Name="BtnLangDe" Style="{StaticResource LangBtn}" Content="DE"/>
-            <Button Name="BtnLangEn" Style="{StaticResource LangBtn}" Content="EN" Margin="2,0,0,0"/>
-          </StackPanel>
-        </Border>
-        <StackPanel Orientation="Horizontal">
-          <TextBlock Text="&#xE88E;" FontFamily="Segoe MDL2 Assets" FontSize="30" Foreground="White" VerticalAlignment="Center" Margin="0,0,14,0"/>
-          <StackPanel>
-            <TextBlock Text="VM Transfer Disk" FontSize="22" FontWeight="Bold" Foreground="White"/>
-            <TextBlock Text="@@Guest.Subtitle@@" Foreground="#BFDBFE"/>
-          </StackPanel>
-        </StackPanel>
-      </DockPanel>
-    </Border>
-
-    <Grid Grid.Row="1" Margin="16">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="*"/>
-        <RowDefinition Height="170"/>
-      </Grid.RowDefinitions>
-      <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
-        <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="@@Guest.Title@@" Style="{StaticResource CardTitle}"/>
-          <TextBlock DockPanel.Dock="Top" Name="TxtGuestInfo" FontWeight="SemiBold" Foreground="#1E3A8A" Margin="0,0,0,6"/>
-          <TextBlock DockPanel.Dock="Top" Text="@@Guest.Hint@@" Style="{StaticResource Hint}" Margin="0,0,0,12"/>
-
-          <Button DockPanel.Dock="Bottom" Name="BtnSend" Style="{StaticResource Primary}" HorizontalAlignment="Right"
-                  Margin="0,12,0,0" Content="@@Guest.Send@@"/>
-          <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-            <TextBlock DockPanel.Dock="Left" Text="@@Guest.SubFolder@@" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBox Name="TxtSubFolder"/>
-          </DockPanel>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
-            <Button Name="BtnAddFolder" Style="{StaticResource Btn}" Content="@@Main.AddFolder@@"/>
-            <Button Name="BtnAddFiles" Style="{StaticResource Btn}" Content="@@Main.AddFiles@@" Margin="8,0,0,0"/>
-            <Button Name="BtnRemove" Style="{StaticResource Btn}" Content="@@Main.Remove@@" Margin="8,0,0,0"/>
-            <TextBlock Style="{StaticResource Hint}" Text="@@Main.DropHint@@" VerticalAlignment="Center" Margin="12,0,0,0"/>
-          </StackPanel>
-          <ListBox Name="LstSources" AllowDrop="True" SelectionMode="Extended" BorderBrush="#CBD5E1" Padding="4"/>
-        </DockPanel>
-      </Border>
-
-      <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
-        <Grid>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-          </Grid.RowDefinitions>
-          <DockPanel Grid.Row="0" Margin="14,10,14,6">
-            <TextBlock Text="@@Main.Log@@" FontWeight="SemiBold"/>
-            <ProgressBar Name="Progress" Height="4" Width="160" HorizontalAlignment="Right" Visibility="Hidden"
-                         Foreground="#2563EB" Background="#E2E8F0" BorderThickness="0"/>
-          </DockPanel>
-          <TextBox Grid.Row="1" Name="TxtLog" IsReadOnly="True" BorderThickness="0" Background="#0F172A" Foreground="#E2E8F0"
-                   FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="12,8" TextWrapping="Wrap"
-                   VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
-        </Grid>
-      </Border>
-    </Grid>
-  </Grid>
-</Window>
-'@
-    [xml]$gx = $xamlText.Replace('<!--STYLES-->', $Styles)
-    $gw = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($gx))
-    $g = @{}
-    $gx.SelectNodes('//*[@Name]') | ForEach-Object { $g[$_.Name] = $gw.FindName($_.Name) }
-    $state = @{ Sender = $null; Count = 0 }
-    $info = Get-HyperVGuestInfo
-
-    $log = { param([string]$msg) $g.TxtLog.AppendText(("[{0:HH:mm:ss}] {1}`r`n" -f (Get-Date), $msg)); $g.TxtLog.ScrollToEnd() }
-    $refreshTexts = {
-        Update-WindowTexts $gw
-        Set-LanguageButtons $g.BtnLangDe $g.BtnLangEn
-        $g.TxtGuestInfo.Text = T 'Guest.Info' $info.VmName $info.HostName
-    }
-    $setBusy = {
-        param([bool]$b)
-        foreach ($n in 'BtnSend', 'BtnAddFolder', 'BtnAddFiles', 'BtnRemove', 'TxtSubFolder', 'LstSources') { $g[$n].IsEnabled = -not $b }
-        $g.Progress.IsIndeterminate = $b
-        $g.Progress.Visibility = if ($b) { 'Visible' } else { 'Hidden' }
-    }
-    $addSources = { param([string[]]$paths) foreach ($p in $paths) { if ($p -and -not $g.LstSources.Items.Contains($p)) { [void]$g.LstSources.Items.Add($p) } } }
-
-    $timer = [Windows.Threading.DispatcherTimer]::new()
-    $timer.Interval = [TimeSpan]::FromMilliseconds(300)
-    $timer.Add_Tick({
-        $sender = $state.Sender
-        $ev = $null; $noHost = $false; $err = $null
-        while ($sender.Events.TryDequeue([ref]$ev)) {
-            $evArgs = @($ev | Select-Object -Skip 1)
-            & $log (T $ev[0] @evArgs)
-            if ($ev[0] -eq 'Send.NoHost') { $noHost = $true }
-            if ($ev[0] -eq 'Send.Error') { $err = $ev[1] }
-            if ($ev[0] -eq 'Send.Done') { $state.Count = $ev[1] }
-        }
-        if (-not $sender.Done) { return }
-        $timer.Stop()
-        & $setBusy $false
-        if ($sender.Success) {
-            Show-StyledMessage -Title (T 'Guest.DoneTitle') -Kind Info -Owner $gw -Message (T 'Guest.Done' $state.Count) | Out-Null
-            $g.LstSources.Items.Clear()
-        } elseif ($noHost) {
-            Show-StyledMessage -Title (T 'Guest.NoHostTitle') -Kind Warning -Owner $gw -Message (T 'Guest.NoHost') | Out-Null
-        } else {
-            Show-StyledMessage -Title (T 'Guest.FailedTitle') -Kind Error -Owner $gw -Message ([string]$err + "`n`n" + (T 'Guest.FailedHint')) | Out-Null
-        }
-    })
-
-    $g.BtnLangDe.Add_Click({ Set-UiLanguage 'de'; Save-UiLanguage 'de'; & $refreshTexts })
-    $g.BtnLangEn.Add_Click({ Set-UiLanguage 'en'; Save-UiLanguage 'en'; & $refreshTexts })
-    $g.BtnAddFolder.Add_Click({
-        $dlg = [Windows.Forms.FolderBrowserDialog]::new()
-        if ($dlg.ShowDialog() -eq 'OK') { & $addSources $dlg.SelectedPath }
-    })
-    $g.BtnAddFiles.Add_Click({
-        $dlg = [Microsoft.Win32.OpenFileDialog]::new()
-        $dlg.Multiselect = $true
-        if ($dlg.ShowDialog()) { & $addSources $dlg.FileNames }
-    })
-    $g.BtnRemove.Add_Click({ @($g.LstSources.SelectedItems) | ForEach-Object { $g.LstSources.Items.Remove($_) } })
-    $g.LstSources.Add_DragOver({
-        param($s, $e)
-        $e.Effects = if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { 'Copy' } else { 'None' }
-        $e.Handled = $true
-    })
-    $g.LstSources.Add_Drop({ param($s, $e) & $addSources $e.Data.GetData([Windows.DataFormats]::FileDrop) })
-    $g.BtnSend.Add_Click({
-        if ($g.LstSources.Items.Count -eq 0) {
-            Show-StyledMessage -Title (T 'Msg.NoDataTitle') -Kind Info -Owner $gw -Message (T 'Msg.NoData') | Out-Null
-            return
-        }
-        & $setBusy $true
-        $state.Sender = Start-DirectSender -Paths ([string[]]@($g.LstSources.Items)) -SubFolder $g.TxtSubFolder.Text.Trim()
-        $timer.Start()
-    })
-    $gw.Add_Closing({
-        param($s, $e)
-        if ($state.Sender -and -not $state.Sender.Done) {
-            Show-StyledMessage -Title (T 'Msg.BusyTitle') -Kind Warning -Owner $gw -Message (T 'Msg.Busy') | Out-Null
-            $e.Cancel = $true
-        }
-    })
-
-    # window/taskbar icon from the EXE
-    try {
-        $exe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-        if ($exe -notmatch '\\(powershell|pwsh|powershell_ise)\.exe$') {
-            Add-Type -AssemblyName System.Drawing
-            $ico = [Drawing.Icon]::ExtractAssociatedIcon($exe)
-            $gw.Icon = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon(
-                $ico.Handle, [Windows.Int32Rect]::Empty, [Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
-        }
-    } catch { }
-
-    & $refreshTexts
-    & $log (T 'Guest.Ready')
-    [void]$gw.ShowDialog()
-}
-
-# Inside a Hyper-V VM (no Hyper-V on this machine): guest mode instead of the host window
-if ($Mode -eq 'Guest' -or (-not $Mode -and -not $UseWmi -and -not (Test-VmHostSafe) -and (Test-VmGuestSafe))) {
-    if ($script:directError) {
-        Show-StyledMessage -Title (T 'Direct.UnavailableTitle') -Kind Error -Message (T 'Direct.Unavailable' $script:directError) | Out-Null
-        return
-    }
-    Show-GuestWindow
-    return
-}
-
 $useWmiMode = [bool]$UseWmi
 if (-not $useWmiMode -and -not (Get-Module -ListAvailable -Name Hyper-V)) {
     switch (Show-ModuleMissingDialog) {
@@ -677,7 +438,7 @@ try {
 $mainXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VM Transfer Disk" Width="980" Height="800" MinWidth="820" MinHeight="660"
+        Title="VM Transfer Disk" Width="980" Height="760" MinWidth="820" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#F1F5F9"
         FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A">
   <Window.Resources>
@@ -723,7 +484,6 @@ $mainXaml = @'
     <Grid Grid.Row="1" Margin="16">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
         <RowDefinition Height="*"/>
         <RowDefinition Height="190"/>
       </Grid.RowDefinitions>
@@ -753,7 +513,11 @@ $mainXaml = @'
           </StackPanel>
 
           <TextBlock Grid.Row="1" Grid.Column="0" Text="@@Main.VhdxLabel@@" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,12,16,0"/>
-          <TextBox Grid.Row="1" Grid.Column="1" Name="TxtPath" Margin="0,12,0,0"/>
+          <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Name="BtnBrowseVhdx" Style="{StaticResource Btn}" Content="…" Margin="6,0,0,0"
+                    ToolTip="@@Main.BrowseVhdxTip@@"/>
+            <TextBox Name="TxtPath"/>
+          </DockPanel>
 
           <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
             <Ellipse Name="DotStatus" Width="10" Height="10" Fill="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -762,16 +526,8 @@ $mainXaml = @'
         </Grid>
       </Border>
 
-      <!-- Tabs: transfer disk / direct from the VM -->
-      <Border Grid.Row="1" Background="#E2E8F0" CornerRadius="8" Padding="3" HorizontalAlignment="Left" Margin="0,0,0,12">
-        <StackPanel Orientation="Horizontal">
-          <Button Name="BtnTabDisk" Style="{StaticResource TabBtn}" Content="@@Tab.Disk@@"/>
-          <Button Name="BtnTabDirect" Style="{StaticResource TabBtn}" Content="@@Tab.Direct@@" Margin="2,0,0,0"/>
-        </StackPanel>
-      </Border>
-
-      <!-- Actions with the transfer disk -->
-      <Grid Name="PnlDisk" Grid.Row="2" Margin="0,0,0,12">
+      <!-- Actions -->
+      <Grid Grid.Row="1" Margin="0,0,0,12">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="3*"/>
           <ColumnDefinition Width="12"/>
@@ -782,10 +538,6 @@ $mainXaml = @'
         <Border Grid.Column="0" Style="{StaticResource Card}">
           <DockPanel>
             <TextBlock DockPanel.Dock="Top" Text="@@Main.AttachTitle@@" Style="{StaticResource CardTitle}"/>
-            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-              <RadioButton Name="RbTo" GroupName="Mode" Content="@@Main.ModeTo@@" IsChecked="True" Margin="0,0,0,4"/>
-              <RadioButton Name="RbFrom" GroupName="Mode" Content="@@Main.ModeFrom@@"/>
-            </StackPanel>
 
             <Button DockPanel.Dock="Bottom" Name="BtnAttach" Style="{StaticResource Primary}" HorizontalAlignment="Right"
                     Margin="0,12,0,0" Content="@@Main.AttachButton@@"/>
@@ -794,22 +546,18 @@ $mainXaml = @'
               <TextBlock Text="@@Main.Label@@" VerticalAlignment="Center" Margin="0,0,8,0"/>
               <TextBox Name="TxtLabel" Text="TRANSFER" Width="120"/>
               <CheckBox Name="ChkAutoSize" Content="@@Main.AutoSize@@" IsChecked="True" Margin="16,0,8,0"/>
-              <TextBox Name="TxtSize" Text="10" Width="60" IsEnabled="False"/>
+              <TextBox Name="TxtSize" Width="60" IsEnabled="False"/>
+              <TextBlock Text="@@Main.GB@@" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </StackPanel>
 
-            <StackPanel Name="PnlSourceButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
               <Button Name="BtnAddFolder" Style="{StaticResource Btn}" Content="@@Main.AddFolder@@"/>
               <Button Name="BtnAddFiles" Style="{StaticResource Btn}" Content="@@Main.AddFiles@@" Margin="8,0,0,0"/>
               <Button Name="BtnRemove" Style="{StaticResource Btn}" Content="@@Main.Remove@@" Margin="8,0,0,0"/>
               <TextBlock Style="{StaticResource Hint}" Text="@@Main.DropHint@@" VerticalAlignment="Center" Margin="12,0,0,0"/>
             </StackPanel>
 
-            <Grid>
-              <ListBox Name="LstSources" AllowDrop="True" SelectionMode="Extended" BorderBrush="#CBD5E1" Padding="4"/>
-              <Border Name="PnlEmptyHint" Visibility="Collapsed" Background="#EFF6FF" CornerRadius="6" Padding="14,12" VerticalAlignment="Top">
-                <TextBlock Text="@@Main.EmptyHint@@" TextWrapping="Wrap"/>
-              </Border>
-            </Grid>
+            <ListBox Name="LstSources" AllowDrop="True" SelectionMode="Extended" BorderBrush="#CBD5E1" Padding="4"/>
           </DockPanel>
         </Border>
 
@@ -832,29 +580,8 @@ $mainXaml = @'
         </Border>
       </Grid>
 
-      <!-- Direct transfer from the VM -->
-      <Border Name="PnlDirect" Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,12" Visibility="Collapsed">
-        <StackPanel>
-          <TextBlock Text="@@Direct.Title@@" Style="{StaticResource CardTitle}"/>
-          <TextBlock Text="@@Direct.Hint@@" TextWrapping="Wrap" Margin="0,0,0,16"/>
-          <TextBlock Text="@@Direct.TargetLabel@@" FontWeight="SemiBold" Margin="0,0,0,4"/>
-          <DockPanel Margin="0,0,0,16">
-            <Button DockPanel.Dock="Right" Name="BtnBrowseRecv" Style="{StaticResource Btn}" Content="…" Margin="6,0,0,0"/>
-            <TextBox Name="TxtRecvFolder"/>
-          </DockPanel>
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Name="BtnReceive" Style="{StaticResource Primary}" Content="@@Direct.Start@@" MinWidth="170"/>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Ellipse Name="DotRecv" Width="10" Height="10" Fill="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock Name="TxtRecvStatus" Foreground="#475569" TextWrapping="Wrap"/>
-            </StackPanel>
-          </DockPanel>
-          <TextBlock Text="@@Direct.Requirements@@" Style="{StaticResource Hint}" Margin="0,18,0,0"/>
-        </StackPanel>
-      </Border>
-
       <!-- Log -->
-      <Border Grid.Row="3" Style="{StaticResource Card}" Padding="0">
+      <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -875,7 +602,7 @@ $mainXaml = @'
 </Window>
 '@
 # Texts of the main window are DynamicResources (L_<key>), so the language can be switched live
-$mainXaml = ConvertTo-DynamicXaml $mainXaml
+$mainXaml = [regex]::Replace($mainXaml, '@@([\w.]+)@@', { param($m) '{DynamicResource L_' + $m.Groups[1].Value.Replace('.', '_') + '}' })
 [xml]$xaml = $mainXaml.Replace('<!--STYLES-->', $Styles)
 
 $window = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($xaml))
@@ -895,13 +622,24 @@ $xaml.SelectNodes('//*[@Name]') | ForEach-Object { $ui[$_.Name] = $window.FindNa
 # ---------------------------------------------------------------- Helpers
 $script:busy = $false
 
+function Update-WindowTexts {
+    foreach ($k in Get-UiTextKeys) { $window.Resources['L_' + $k.Replace('.', '_')] = T $k }
+}
+
+function Set-LanguageButtons {
+    foreach ($b in @(@{ Btn = $ui.BtnLangDe; Lang = 'de' }, @{ Btn = $ui.BtnLangEn; Lang = 'en' })) {
+        $on = $b.Lang -eq (Get-UiLanguage)
+        $b.Btn.Background = & $brush $(if ($on) { '#FFFFFF' } else { '#00FFFFFF' })
+        $b.Btn.Foreground = & $brush $(if ($on) { '#1E3A8A' } else { '#BFDBFE' })
+    }
+}
+
 function Switch-UiLanguage([string]$Lang) {
     Set-UiLanguage $Lang
     Save-UiLanguage $Lang
-    Update-WindowTexts $window
-    Set-LanguageButtons $ui.BtnLangDe $ui.BtnLangEn
+    Update-WindowTexts
+    Set-LanguageButtons
     Update-Status
-    Update-ReceiveUi
 }
 
 function Write-Log([string]$msg) {
@@ -937,7 +675,7 @@ function Update-Status {
         $ui.TxtState.Foreground  = & $brush $(if ($vm.State -eq 'Running') { '#166534' } else { '#334155' })
         if ($path) {
             try { $attached = Get-HvAttachedDisk $vm $path } catch { Write-Log (T 'Log.Error' $_.Exception.Message) }
-            $exists = Test-Path $path
+            $exists = Test-Path -LiteralPath $path
         }
     } else {
         $ui.TxtState.Text = ''
@@ -954,6 +692,7 @@ function Update-Status {
         $ui.DotStatus.Fill = & $brush '#94A3B8'
     }
 
+    $script:isAttached = [bool]$attached
     $ui.BtnAttach.IsEnabled = -not $script:busy -and $name -and -not $exists
     $ui.BtnDetach.IsEnabled = -not $script:busy -and $name -and ($exists -or $attached)
 }
@@ -962,9 +701,8 @@ function Set-Busy([bool]$b) {
     $script:busy = $b
     $ui.Progress.IsIndeterminate = $b
     $ui.Progress.Visibility = if ($b) { 'Visible' } else { 'Hidden' }
-    foreach ($c in 'CmbVm', 'BtnRefresh', 'TxtPath') { $ui[$c].IsEnabled = -not $b }
+    foreach ($c in 'CmbVm', 'BtnRefresh', 'TxtPath', 'BtnBrowseVhdx') { $ui[$c].IsEnabled = -not $b }
     Update-Status
-    if (Get-Command Update-ReceiveUi -ErrorAction SilentlyContinue) { Update-ReceiveUi }
 }
 
 function Add-Sources([string[]]$paths) {
@@ -1014,7 +752,8 @@ $timer.Add_Tick({
         Receive-CoreOutput
         foreach ($e in $script:job.Streams.Error) { Write-Log (T 'Log.Error' $e) }
         Write-Log (T 'Log.Success')
-        if ($script:lastAction -eq 'Attach') { Show-AttachedDialog $script:lastVm $window -Empty:$script:lastEmpty }
+        if ($script:lastAction -eq 'Attach') { Show-AttachedDialog $script:lastVm $window }
+        if ($script:lastAction -eq 'Detach') { Select-DefaultVhdxPath }
     } catch {
         Receive-CoreOutput
         $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
@@ -1028,13 +767,47 @@ $timer.Add_Tick({
 })
 
 # ---------------------------------------------------------------- Events
-$ui.CmbVm.Add_SelectionChanged({
+# Default VHDX path for the selected VM: a transfer disk that is still attached to it (so it can be
+# detached), otherwise the first free name. Kept VHDX files are skipped: Transfer_<VM>_2.vhdx, ...
+function Select-DefaultVhdxPath {
     $name = Get-SelectedVmName
-    if ($name) { $ui.TxtPath.Text = Join-Path (Get-HvDefaultVhdPath) "Transfer_$name.vhdx" }
+    if (-not $name) { return }
+    try {
+        $dir = Get-HvDefaultVhdPath
+        $vm = Get-HvVm -Name $name
+        $safe = $name -replace '[\\/:*?"<>|\[\]]', '_'
+        for ($i = 1; ; $i++) {
+            $file = if ($i -eq 1) { "Transfer_$safe.vhdx" } else { "Transfer_${safe}_$i.vhdx" }
+            $p = Join-Path $dir $file
+            if (-not (Test-Path -LiteralPath $p)) { break }
+            if (Get-HvAttachedDisk $vm $p) { break }
+        }
+        $ui.TxtPath.Text = $p
+    } catch {
+        Write-Log (T 'Log.Error' $_.Exception.Message)
+    }
+}
+
+$ui.CmbVm.Add_SelectionChanged({
+    Select-DefaultVhdxPath
     Update-Status
 })
+$ui.BtnBrowseVhdx.Add_Click({
+    $dlg = [Microsoft.Win32.SaveFileDialog]::new()
+    $dlg.Title = T 'Dlg.VhdxFile'
+    $dlg.Filter = 'VHDX (*.vhdx)|*.vhdx'
+    $dlg.DefaultExt = '.vhdx'
+    $dlg.AddExtension = $true
+    $dlg.OverwritePrompt = $false
+    $cur = $ui.TxtPath.Text.Trim()
+    if ($cur -and [IO.Path]::IsPathRooted($cur)) {
+        $dir = Split-Path $cur -Parent
+        if ($dir -and (Test-Path -LiteralPath $dir)) { $dlg.InitialDirectory = $dir }
+        $dlg.FileName = Split-Path $cur -Leaf
+    }
+    if ($dlg.ShowDialog($window)) { $ui.TxtPath.Text = $dlg.FileName; Update-Status }
+})
 $ui.TxtPath.Add_LostFocus({ Update-Status })
-$ui.CmbVm.Add_SelectionChanged({ if (Get-Command Update-ReceiveUi -ErrorAction SilentlyContinue) { Update-ReceiveUi } })
 $ui.BtnLangDe.Add_Click({ Switch-UiLanguage 'de' })
 $ui.BtnLangEn.Add_Click({ Switch-UiLanguage 'en' })
 $ui.BtnRefresh.Add_Click({ Update-VmList; Update-Status })
@@ -1063,31 +836,6 @@ $ui.LstSources.Add_Drop({
 })
 
 $ui.ChkAutoSize.Add_Click({ $ui.TxtSize.IsEnabled = -not $ui.ChkAutoSize.IsChecked })
-
-# Direction: copy data into the VM, or attach an empty disk to get data out of it
-function Set-TransferMode {
-    $from = [bool]$ui.RbFrom.IsChecked
-    $ui.LstSources.Visibility       = if ($from) { 'Collapsed' } else { 'Visible' }
-    $ui.PnlEmptyHint.Visibility     = if ($from) { 'Visible' } else { 'Collapsed' }
-    $ui.PnlSourceButtons.Visibility = if ($from) { 'Collapsed' } else { 'Visible' }
-    $ui.BtnAttach.SetResourceReference([Windows.Controls.ContentControl]::ContentProperty,
-        $(if ($from) { 'L_Main_AttachEmptyButton' } else { 'L_Main_AttachButton' }))
-    if ($from) {
-        # empty disk: the size has to be given, and the data comes back via copy-back
-        $ui.ChkAutoSize.IsChecked = $false
-        $ui.ChkAutoSize.IsEnabled = $false
-        $ui.TxtSize.IsEnabled = $true
-        if ($ui.TxtSize.Text -eq '10') { $ui.TxtSize.Text = '20' }
-        $ui.ChkCopyBack.IsChecked = $true
-        $ui.TxtCopyBack.IsEnabled = $true
-        $ui.BtnBrowseBack.IsEnabled = $true
-    } else {
-        $ui.ChkAutoSize.IsEnabled = $true
-        $ui.TxtSize.IsEnabled = -not $ui.ChkAutoSize.IsChecked
-    }
-}
-$ui.RbTo.Add_Checked({ Set-TransferMode })
-$ui.RbFrom.Add_Checked({ Set-TransferMode })
 $ui.ChkCopyBack.Add_Click({
     $on = [bool]$ui.ChkCopyBack.IsChecked
     $ui.TxtCopyBack.IsEnabled = $on; $ui.BtnBrowseBack.IsEnabled = $on
@@ -1099,23 +847,30 @@ $ui.BtnBrowseBack.Add_Click({
 })
 
 $ui.BtnAttach.Add_Click({
-    $empty = [bool]$ui.RbFrom.IsChecked
-    if (-not $empty -and $ui.LstSources.Items.Count -eq 0) {
+    if ($ui.LstSources.Items.Count -eq 0) {
         Show-StyledMessage -Title (T 'Msg.NoDataTitle') -Kind Info -Owner $window -Message (T 'Msg.NoData') | Out-Null
         return
     }
+    $path = $ui.TxtPath.Text.Trim()
+    if (-not $path -or -not [IO.Path]::IsPathRooted($path) -or [IO.Path]::GetExtension($path) -ne '.vhdx') {
+        Show-StyledMessage -Title (T 'Msg.PathTitle') -Kind Warning -Owner $window -Message (T 'Msg.Path') | Out-Null
+        return
+    }
+    if ($ui.TxtLabel.Text.Trim().Length -gt 32) {
+        Show-StyledMessage -Title (T 'Msg.LabelTitle') -Kind Warning -Owner $window -Message (T 'Msg.Label') | Out-Null
+        return
+    }
     $size = 0
-    if (-not $ui.ChkAutoSize.IsChecked -and (-not [int]::TryParse($ui.TxtSize.Text, [ref]$size) -or $size -le 0)) {
+    if (-not $ui.ChkAutoSize.IsChecked -and (-not [int]::TryParse($ui.TxtSize.Text.Trim(), [ref]$size) -or $size -le 0)) {
         Show-StyledMessage -Title (T 'Msg.SizeTitle') -Kind Warning -Owner $window -Message (T 'Msg.Size') | Out-Null
         return
     }
     Write-Log (T 'Log.AttachStart' (Get-SelectedVmName))
     $script:lastAction = 'Attach'
     $script:lastVm = Get-SelectedVmName
-    $script:lastEmpty = $empty
     Start-Core @{
         VMName   = Get-SelectedVmName
-        Source   = $(if ($empty) { [string[]]@() } else { [string[]]@($ui.LstSources.Items) })
+        Source   = [string[]]@($ui.LstSources.Items)
         SizeGB   = $size
         Label    = $ui.TxtLabel.Text.Trim()
         VhdxPath = $ui.TxtPath.Text.Trim()
@@ -1129,104 +884,25 @@ $ui.BtnDetach.Add_Click({
             Show-StyledMessage -Title (T 'Msg.CopyBackTitle') -Kind Info -Owner $window -Message (T 'Msg.CopyBack') | Out-Null
             return
         }
+        if (-not [IO.Path]::IsPathRooted($ui.TxtCopyBack.Text.Trim())) {
+            Show-StyledMessage -Title (T 'Msg.CopyBackTitle') -Kind Info -Owner $window -Message (T 'Msg.CopyBackPath') | Out-Null
+            return
+        }
         $p.CopyBackTo = $ui.TxtCopyBack.Text.Trim()
     }
     if ($ui.ChkKeep.IsChecked) { $p.KeepFile = $true }
-    $msg = (T 'Msg.DetachBase' $p.VMName) +
+    if (-not $script:isAttached -and $p.KeepFile -and -not $p.CopyBackTo) {
+        Show-StyledMessage -Title (T 'Msg.NothingTitle') -Kind Info -Owner $window -Message (T 'Msg.Nothing') | Out-Null
+        return
+    }
+    $msg = $(if ($script:isAttached) { T 'Msg.DetachBase' $p.VMName } else { T 'Msg.CleanupBase' $p.VMName }) +
            $(if ($p.CopyBackTo) { T 'Msg.DetachCopy' $p.CopyBackTo } else { '' }) +
            $(if ($p.KeepFile) { T 'Msg.DetachKeep' } else { T 'Msg.DetachDelete' }) +
-           "`n`n" + (T 'Msg.DetachClose')
+           $(if ($script:isAttached) { "`n`n" + (T 'Msg.DetachClose') } else { '' })
     if (-not (Show-StyledMessage -Title (T 'Msg.DetachTitle') -Kind Question -Message $msg -YesText (T 'Msg.DetachYes') -Danger -Owner $window)) { return }
     Write-Log (T 'Log.DetachStart' $p.VMName)
     $script:lastAction = 'Detach'
     Start-Core $p
-})
-
-# ---------------------------------------------------------------- Tabs and direct transfer (host)
-function Set-MainTab([string]$Tab) {
-    $direct = $Tab -eq 'Direct'
-    $ui.PnlDisk.Visibility   = if ($direct) { 'Collapsed' } else { 'Visible' }
-    $ui.PnlDirect.Visibility = if ($direct) { 'Visible' } else { 'Collapsed' }
-    foreach ($b in @(@{ Btn = $ui.BtnTabDisk; On = -not $direct }, @{ Btn = $ui.BtnTabDirect; On = $direct })) {
-        $b.Btn.Background = & $brush $(if ($b.On) { '#FFFFFF' } else { '#00FFFFFF' })
-        $b.Btn.Foreground = & $brush $(if ($b.On) { '#1E3A8A' } else { '#334155' })
-    }
-}
-$ui.BtnTabDisk.Add_Click({ Set-MainTab 'Disk' })
-$ui.BtnTabDirect.Add_Click({ Set-MainTab 'Direct' })
-
-$script:receiver = $null
-$script:receiverVm = ''
-$ui.TxtRecvFolder.Text = Join-Path ([Environment]::GetFolderPath('Desktop')) 'VM-Transfer'
-
-function Update-ReceiveUi {
-    $on = [bool]$script:receiver
-    $ui.BtnReceive.SetResourceReference([Windows.Controls.ContentControl]::ContentProperty, $(if ($on) { 'L_Direct_Stop' } else { 'L_Direct_Start' }))
-    $ui.BtnReceive.Background = & $brush $(if ($on) { '#DC2626' } else { '#2563EB' })
-    $ui.TxtRecvStatus.Text = if ($on) { T 'Direct.On' $script:receiverVm $ui.TxtRecvFolder.Text } else { T 'Direct.Off' }
-    $ui.DotRecv.Fill = & $brush $(if ($on) { '#16A34A' } else { '#94A3B8' })
-    foreach ($c in 'TxtRecvFolder', 'BtnBrowseRecv', 'CmbVm', 'BtnRefresh') { $ui[$c].IsEnabled = -not $on -and -not $script:busy }
-    $ui.BtnReceive.IsEnabled = $on -or ([bool](Get-SelectedVmName) -and -not $script:directError)
-    if ($script:directError) {
-        $ui.TxtRecvStatus.Text = T 'Direct.Unavailable' $script:directError
-        $ui.DotRecv.Fill = & $brush '#DC2626'
-    }
-}
-
-function Stop-Receiving {
-    if ($script:receiver) {
-        $script:receiver.Stop()
-        Receive-ReceiverEvents
-        $script:receiver = $null
-        $recvTimer.Stop()
-        Write-Log (T 'Log.RecvStop')
-    }
-    Update-ReceiveUi
-}
-
-function Receive-ReceiverEvents {
-    if (-not $script:receiver) { return }
-    $ev = $null
-    $failed = $false
-    while ($script:receiver.Events.TryDequeue([ref]$ev)) {
-        $key = $ev[0]
-        $evArgs = @($ev | Select-Object -Skip 1)
-        Write-Log (T $key @evArgs)
-        if ($key -eq 'Recv.Failed') { $failed = $true }
-    }
-    if ($failed) { Stop-Receiving }
-}
-
-$recvTimer = [Windows.Threading.DispatcherTimer]::new()
-$recvTimer.Interval = [TimeSpan]::FromMilliseconds(300)
-$recvTimer.Add_Tick({ Receive-ReceiverEvents })
-
-$ui.BtnBrowseRecv.Add_Click({
-    $dlg = [Windows.Forms.FolderBrowserDialog]::new()
-    $dlg.Description = T 'Direct.TargetLabel'
-    if ($dlg.ShowDialog() -eq 'OK') { $ui.TxtRecvFolder.Text = $dlg.SelectedPath }
-})
-
-$ui.BtnReceive.Add_Click({
-    if ($script:receiver) { Stop-Receiving; return }
-    $folder = $ui.TxtRecvFolder.Text.Trim()
-    if (-not $folder) {
-        Show-StyledMessage -Title (T 'Direct.NoFolderTitle') -Kind Info -Owner $window -Message (T 'Direct.NoFolder') | Out-Null
-        return
-    }
-    try {
-        $vm = Get-HvVm -Name (Get-SelectedVmName)
-        $script:receiver = Start-DirectReceiver -VmId ([guid]$vm.Id) -TargetFolder $folder
-        $script:receiverVm = $vm.Name
-        $recvTimer.Start()
-        Write-Log (T 'Log.RecvStart' $vm.Name $folder)
-    } catch {
-        $script:receiver = $null
-        $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
-        Write-Log (T 'Log.Error' $ex.Message)
-        Show-StyledMessage -Title (T 'Direct.FailedTitle') -Kind Error -Owner $window -Message $ex.Message | Out-Null
-    }
-    Update-ReceiveUi
 })
 
 $window.Add_Closing({
@@ -1234,16 +910,12 @@ $window.Add_Closing({
     if ($script:busy) {
         Show-StyledMessage -Title (T 'Msg.BusyTitle') -Kind Warning -Owner $window -Message (T 'Msg.Busy') | Out-Null
         $e.Cancel = $true
-        return
     }
-    if ($script:receiver) { $script:receiver.Stop() }
 })
 
 # ---------------------------------------------------------------- Start
-Update-WindowTexts $window
-Set-LanguageButtons $ui.BtnLangDe $ui.BtnLangEn
-Set-MainTab 'Disk'
-Update-ReceiveUi
+Update-WindowTexts
+Set-LanguageButtons
 if ($useWmiMode) {
     $ui.BadgeWmi.Visibility = 'Visible'
     Write-Log (T 'Log.WmiActive')

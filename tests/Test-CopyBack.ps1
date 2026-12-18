@@ -56,6 +56,13 @@ try {
     Check 'system folder not copied'        (-not (Test-Path (Join-Path $target 'System Volume Information')))
     $attr = (Get-Item $target -Force).Attributes
     Check 'target folder not hidden/system' (-not ($attr -band ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System))) "($attr)"
+
+    # copy-back goes into a new folder "Transfer", existing ones are not reused
+    $pick = Join-Path $work 'Pick'
+    New-Item $pick -ItemType Directory | Out-Null
+    Check 'first copy-back folder is "Transfer"'  ((Get-CopyBackFolder $pick) -eq (Join-Path $pick 'Transfer'))
+    New-Item (Join-Path $pick 'Transfer') -ItemType Directory | Out-Null
+    Check 'existing "Transfer" -> "Transfer (2)"' ((Get-CopyBackFolder $pick) -eq (Join-Path $pick 'Transfer (2)'))
 } finally {
     Dismount-DiskImage -ImagePath $vhd | Out-Null
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

@@ -4,8 +4,6 @@
       - default language = Windows display language (English on the runner)
       - -Language de / -Language en
       - the DE | EN toggle in the header switches live and is remembered for the next start
-      - the "get data out of the VM" mode switches the attach button and shows the hint
-      - the tab "Direct from the VM (no disk)" and the guest window (-Mode Guest)
     Exits with code 1 if a check fails, so no release is created.
 #>
 param([string]$Exe = '.\VmTransferDisk.exe')
@@ -17,12 +15,10 @@ $regPath = 'HKCU:\Software\VMTransferDisk'
 $exePath = (Resolve-Path $Exe).Path
 $script:failed = 0
 
-$english = 'Create VHDX & attach', 'Virtual machine', 'Detach from VM', 'Log'
-$german  = 'VHDX erstellen & anhängen', 'Virtuelle Maschine', 'Von VM abhängen', 'Protokoll'
+$english = 'Create VHDX & attach', 'Virtual machine', 'Detach from VM', 'Log', 'Automatic size'
+$german  = 'VHDX erstellen & anhängen', 'Virtuelle Maschine', 'Von VM abhängen', 'Protokoll', 'Größe automatisch'
 
 function Start-App([string[]]$ExeArgs) {
-    # The runner is itself a VM: host-window cases run explicitly in host mode
-    if ($ExeArgs -notcontains '-Mode') { $ExeArgs = @('-Mode', 'Host') + $ExeArgs }
     $p = if ($ExeArgs) { Start-Process $exePath -ArgumentList $ExeArgs -PassThru } else { Start-Process $exePath -PassThru }
     $cond = New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
     $w = $null
@@ -55,29 +51,6 @@ function Invoke-Button($App, [string]$Name) {
     Start-Sleep -Seconds 1
 }
 
-function Select-Radio($App, [string]$Name) {
-    $cond = New-Object Windows.Automation.PropertyCondition($A::NameProperty, $Name)
-    $rb = $App.Window.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
-    if (-not $rb) { throw "Radio button '$Name' not found." }
-    $rb.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    Start-Sleep -Seconds 1
-}
-
-function Assert-Texts([string]$Case, $App, [string[]]$Expect, [string[]]$NotExpect) {
-    $texts = Get-Texts $App
-    $missing = @($Expect | Where-Object { $_ -notin $texts })
-    $wrong   = @($NotExpect | Where-Object { $_ -in $texts })
-    if ($missing.Count -or $wrong.Count) {
-        Write-Host "FAIL  $Case" -ForegroundColor Red
-        if ($missing.Count) { Write-Host "      missing:    $($missing -join ' | ')" }
-        if ($wrong.Count)   { Write-Host "      unexpected: $($wrong -join ' | ')" }
-        Write-Host "      window texts: $($texts -join ' | ')"
-        $script:failed++
-    } else {
-        Write-Host "OK    $Case" -ForegroundColor Green
-    }
-}
-
 function Assert-Language([string]$Case, $App, [string]$Lang) {
     $texts = Get-Texts $App
     $expect = if ($Lang -eq 'de') { $german } else { $english }
@@ -108,7 +81,6 @@ function Test-Case([string]$Case, [string[]]$ExeArgs, [string]$Lang, [scriptbloc
 Remove-Item $regPath -Recurse -Force -ErrorAction SilentlyContinue
 try {
     Write-Host "UI culture of the runner: $([Globalization.CultureInfo]::CurrentUICulture.Name)"
-    Write-Host "Runner: vmms service: $([bool](Get-Service vmms -ErrorAction SilentlyContinue)), Hyper-V module: $([bool](Get-Module -ListAvailable Hyper-V))"
     Test-Case 'default'      @()                  'en'
     Test-Case '-Language de' @('-Language', 'de') 'de'
     Test-Case '-Language en' @('-Language', 'en') 'en'
@@ -124,27 +96,6 @@ try {
     }
     Test-Case 'saved EN'     @()                  'en'
     Test-Case '-Language de wins over saved EN' @('-Language', 'de') 'de'
-    Test-Case 'tab: direct from the VM' @('-Language', 'en') 'en' {
-        param($app)
-        Invoke-Button $app 'Direct from the VM (no disk)'
-        Assert-Texts 'direct tab' $app @('Receive files directly from the VM', 'Target folder on the host', 'Start receiving', 'Not receiving') @('Create VHDX & attach')
-        Invoke-Button $app 'With transfer disk'
-        Assert-Texts 'back to the disk tab' $app @('Create VHDX & attach') @('Start receiving')
-    }
-    $app = Start-App @('-Mode', 'Guest', '-Language', 'en')
-    try {
-        Assert-Texts 'guest window (en)' $app @('Send to the host', 'Send to host', 'Subfolder on the host (optional):', '+ Folder') @('Create VHDX & attach')
-        Invoke-Button $app 'DE'
-        Assert-Texts 'guest window after clicking DE' $app @('An den Host senden', 'Unterordner auf dem Host (optional):', '+ Ordner') @('Send to host')
-    } finally { Stop-App $app }
-    Remove-Item $regPath -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Case 'mode: get data out of the VM' @('-Language', 'en') 'en' {
-        param($app)
-        Select-Radio $app 'Get data out of the VM (empty disk)'
-        Assert-Texts 'empty-disk mode' $app @('Create empty VHDX & attach', 'Afterwards copy the contents back to:') @('Create VHDX & attach', '+ Folder')
-        Select-Radio $app 'Copy data into the VM'
-        Assert-Texts 'back to copy-in mode' $app @('Create VHDX & attach', '+ Folder') @('Create empty VHDX & attach')
-    }
 } finally {
     Remove-Item $regPath -Recurse -Force -ErrorAction SilentlyContinue
 }

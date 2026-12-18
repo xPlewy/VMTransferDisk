@@ -66,11 +66,6 @@ jobs:
         shell: powershell
         run: .\tests\Test-CopyBack.ps1
 
-      # Direct transfer: path checks, protocol, and a real Hyper-V socket connection over loopback.
-      - name: Direct transfer test
-        shell: powershell
-        run: .\tests\Test-Direct.ps1
-
       - name: Create release (new version in VERSION)
         if: steps.ver.outputs.create == 'true'
         shell: powershell

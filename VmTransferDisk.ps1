@@ -8,21 +8,14 @@
       2. Mounts it on the host, initializes (GPT) and formats it (NTFS)
       3. Copies the source data onto it (robocopy)
       4. Dismounts it and attaches it to the VM (SCSI = hot-add while the VM is running)
-      Without -Source an empty disk is attached (default 20 GB), to get data out of the VM:
-      copy the data onto it inside the VM, then detach with -CopyBackTo.
 
     Detach mode (-Detach):
-      Detaches the VHDX from the VM, optionally copies data back (-CopyBackTo)
-      and deletes the file (unless -KeepFile).
+      Detaches the VHDX from the VM, optionally copies its contents into a new folder
+      "Transfer" inside -CopyBackTo (e.g. to get data out of the VM) and deletes the file
+      (unless -KeepFile). Also works for a kept VHDX that is no longer attached.
 
 .EXAMPLE
     .\VmTransferDisk.ps1 -VMName SRV01 -Source D:\Install\Patches, D:\Tools\setup.exe
-
-.EXAMPLE
-    # Get data out of the VM: attach an empty 20 GB disk ...
-    .\VmTransferDisk.ps1 -VMName SRV01 -SizeGB 20
-    # ... copy the data onto it inside the VM, then:
-    .\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\FromVM
 
 .EXAMPLE
     .\VmTransferDisk.ps1 -VMName SRV01 -Detach
@@ -41,9 +34,8 @@ param(
     [Parameter(Mandatory)]
     [string]$VMName,
 
-    # Files/folders to copy into the VM. Empty = attach an empty disk (to get data out of the VM)
-    [Parameter(ParameterSetName = 'Attach')]
-    [string[]]$Source = @(),
+    [Parameter(Mandatory, ParameterSetName = 'Attach')]
+    [string[]]$Source,
 
     [Parameter(ParameterSetName = 'Attach')]
     [int]$SizeGB = 0,
@@ -91,13 +83,17 @@ if ($UseWmi) { Write-Host (T 'Core.ModeWmi') -ForegroundColor Yellow }
 
 $vm = Get-HvVm -Name $VMName
 if (-not $VhdxPath) {
-    $VhdxPath = Join-Path (Get-HvDefaultVhdPath) "Transfer_$($vm.Name).vhdx"
+    # VM names may contain characters that are not allowed in file names
+    $VhdxPath = Join-Path (Get-HvDefaultVhdPath) ("Transfer_" + ($vm.Name -replace '[\\/:*?"<>|\[\]]', '_') + ".vhdx")
+}
+if (-not [IO.Path]::IsPathRooted($VhdxPath) -or [IO.Path]::GetExtension($VhdxPath) -ne '.vhdx') {
+    throw (T 'Core.BadPath' $VhdxPath)
 }
 
 function Invoke-Robocopy([string]$From, [string]$To) {
     # Own process without a window, so nothing pops up from the GUI/EXE.
     # "X:\" -> "X:\." otherwise the backslash escapes the closing quote.
-    # /XD: Windows system folders on a used volume (access denied -> robocopy error).
+    # /XD: Windows system folders on a disk used inside a VM (access denied -> robocopy error).
     $f = if ($From.EndsWith('\')) { "$From." } else { $From }
     $t = if ($To.EndsWith('\')) { "$To." } else { $To }
     $psi = [Diagnostics.ProcessStartInfo]::new('robocopy.exe',
@@ -118,6 +114,13 @@ function Invoke-Robocopy([string]$From, [string]$To) {
         $dir.Attributes = $dir.Attributes -band -bnot ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System)
     }
     if ($p.ExitCode -ge 8) { throw (T 'Core.Robocopy' $p.ExitCode $From $To) }
+}
+
+# New folder "Transfer" inside the chosen target; "Transfer (2)", ... if it already exists
+function Get-CopyBackFolder([string]$Target) {
+    $folder = Join-Path $Target 'Transfer'
+    for ($n = 2; Test-Path -LiteralPath $folder; $n++) { $folder = Join-Path $Target "Transfer ($n)" }
+    $folder
 }
 
 # After mounting on the host: a disk used inside the VM can come up offline/read-only (SAN policy)
@@ -143,18 +146,20 @@ if ($Detach) {
         Write-Host (T 'Core.Detaching' $VhdxPath $vm.Name) -ForegroundColor Cyan
         Remove-HvDisk $vm $VhdxPath
     } else {
-        Write-Warning (T 'Core.NotAttached' $vm.Name)
+        # e.g. a kept VHDX: copy back and/or delete it without detaching
+        Write-Host (T 'Core.NotAttached' $vm.Name) -ForegroundColor Cyan
     }
 
-    if (-not (Test-Path $VhdxPath)) { Write-Warning (T 'Core.FileMissing' $VhdxPath); return }
+    if (-not (Test-Path -LiteralPath $VhdxPath)) { Write-Warning (T 'Core.FileMissing' $VhdxPath); return }
 
     if ($CopyBackTo) {
         $disk = Mount-HvVhdx $VhdxPath
         try {
             Enable-MountedDisk $disk
             $root = Get-DataPartitionRoot $disk.Number
-            Write-Host (T 'Core.CopyBack' $root $CopyBackTo) -ForegroundColor Cyan
-            Invoke-Robocopy $root $CopyBackTo
+            $target = Get-CopyBackFolder $CopyBackTo
+            Write-Host (T 'Core.CopyBack' $root $target) -ForegroundColor Cyan
+            Invoke-Robocopy $root $target
         } finally {
             Dismount-HvVhdx $VhdxPath
         }
@@ -163,24 +168,25 @@ if ($Detach) {
     if ($KeepFile) {
         Write-Host (T 'Core.Kept' $VhdxPath) -ForegroundColor Green
     } else {
-        Remove-Item $VhdxPath -Force
+        Remove-Item -LiteralPath $VhdxPath -Force
         Write-Host (T 'Core.Deleted' $VhdxPath) -ForegroundColor Green
     }
     return
 }
 
 # ---------------------------------------------------------------- ATTACH
-if (Test-Path $VhdxPath) { throw (T 'Core.Exists' $VhdxPath) }
-foreach ($s in $Source) { if (-not (Test-Path $s)) { throw (T 'Core.SourceMissing' $s) } }
+if (Test-Path -LiteralPath $VhdxPath) { throw (T 'Core.Exists' $VhdxPath) }
+$vhdxDir = Split-Path $VhdxPath -Parent
+if (-not (Test-Path -LiteralPath $vhdxDir)) { New-Item -ItemType Directory -Path $vhdxDir -Force | Out-Null }
+foreach ($s in $Source) { if (-not (Test-Path -LiteralPath $s)) { throw (T 'Core.SourceMissing' $s) } }
 
 # Check the controller before creating anything
 $useScsi = Test-HvScsiController $vm
 if (-not $useScsi -and $vm.State -ne 'Off') { throw (T 'Core.Gen1Running' $vm.Name) }
 
-# Size: source data + 15 % + 512 MB reserve, rounded up to whole GB (empty disk: 20 GB)
-if ($SizeGB -le 0 -and -not $Source) { $SizeGB = 20 }
+# Size: source data + 15 % + 512 MB reserve, rounded up to whole GB
 if ($SizeGB -le 0) {
-    $bytes = ($Source | ForEach-Object { Get-ChildItem $_ -Recurse -File -Force -ErrorAction SilentlyContinue } |
+    $bytes = ($Source | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File -Force -ErrorAction SilentlyContinue } |
               Measure-Object Length -Sum).Sum
     $SizeGB = [math]::Max(1, [math]::Ceiling(([double]$bytes * 1.15 + 512MB) / 1GB))
 }
@@ -191,21 +197,21 @@ New-HvVhdx $VhdxPath ([uint64]$SizeGB * 1GB)
 try {
     $disk = Mount-HvVhdx $VhdxPath
     try {
+        Enable-MountedDisk $disk
         Initialize-Disk -Number $disk.Number -PartitionStyle GPT
         $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
         Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel $Label -Confirm:$false | Out-Null
         $root = Get-DataPartitionRoot $disk.Number
 
-        if (-not $Source) { Write-Host (T 'Core.EmptyDisk') -ForegroundColor Cyan }
         foreach ($s in $Source) {
-            $item = Get-Item $s -Force
+            $item = Get-Item -LiteralPath $s -Force
             if ($item.PSIsContainer) {
                 $name = if ($item.Parent) { $item.Name } else { 'Root_' + $item.Name.TrimEnd(':\') }
                 Write-Host (T 'Core.CopyFolder' $s) -ForegroundColor Cyan
                 Invoke-Robocopy $item.FullName (Join-Path $root $name)
             } else {
                 Write-Host (T 'Core.CopyFile' $s) -ForegroundColor Cyan
-                Copy-Item $item.FullName -Destination $root -Force
+                Copy-Item -LiteralPath $item.FullName -Destination $root -Force
             }
         }
     } finally {
@@ -221,14 +227,13 @@ try {
         try { Dismount-HvVhdx $VhdxPath } catch { }
     }
     if (-not (Get-HvAttachedDisk $vm $VhdxPath)) {
-        Remove-Item $VhdxPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $VhdxPath -Force -ErrorAction SilentlyContinue
     }
     throw
 }
 
 Write-Host ""
 Write-Host (T 'Core.Done' $Label $vm.Name) -ForegroundColor Green
-if (-not $Source) { Write-Host (T 'Core.DoneEmpty') -ForegroundColor Green }
 Write-Host (T 'Core.Offline1')
 Write-Host (T 'Core.Offline2')
 Write-Host (T 'Core.Offline3')

@@ -1,7 +1,7 @@
 # VM Transfer Disk
 
-**Copy files into a Hyper-V VM, or out of it, without network access.**
-A virtual USB stick for Hyper-V: the tool creates a temporary VHDX, copies your files onto it and attaches it to the VM. Or it attaches an empty disk, you copy files onto it inside the VM, and the tool copies them to the host. Afterwards it detaches the disk and deletes the VHDX.
+**Copy files into a Hyper-V VM without network access.**
+A virtual USB stick for Hyper-V: the tool creates a temporary VHDX, copies your files onto it and attaches it to the VM. Afterwards it detaches the disk again, optionally copies the contents back to the host and deletes the VHDX.
 
 **English** | [Deutsch](README.de.md)
 
@@ -37,32 +37,17 @@ The user interface is in **English or German**. It follows the Windows display l
 
 ## Usage
 
-**Copy data into the VM**
-
-1. Select the VM, choose **Copy data into the VM**
+1. Select the VM. The VHDX file is suggested automatically; the **…** button picks another location.
 2. Add folders or files (buttons or drag & drop)
-3. Click **Create VHDX & attach**
+3. Click **Create VHDX & attach**. The size is calculated automatically; untick **Automatic size** to enter it in GB.
 4. **Inside the VM:** Windows Server brings new disks up offline. Open `diskmgmt.msc`, right-click the new disk > **Online**. No restart needed.
-5. When you are done: **Detach from VM**. The tool deletes the VHDX.
-
-**Get data out of the VM**
-
-1. Select the VM, choose **Get data out of the VM (empty disk)** and set the size
-2. Click **Create empty VHDX & attach**
-3. **Inside the VM:** bring the disk online (see above) and copy the data onto it
-4. On the right, tick **Afterwards copy the contents back to**, pick a folder on the host, click **Detach from VM**. The tool copies the data to the host and deletes the VHDX.
+5. When you are done: **Detach from VM**. The tool deletes the VHDX, unless **Keep VHDX file** is ticked.
 
 Close all files on the drive inside the VM before detaching.
 
-**Direct from the VM to the host (no disk)**
+**Get data out of the VM:** attach a disk as above (e.g. with an empty folder, untick **Automatic size** and enter the size you need). Inside the VM, copy the data onto the disk. Then tick **Afterwards copy the contents back to**, choose a folder on the host and click **Detach from VM**. The tool copies the contents into a new folder **Transfer** in the chosen folder (`Transfer (2)`, … if it already exists).
 
-Files go straight from the VM to a folder on the host over Hyper-V sockets (VMBus), without network, without a disk and without Disk Management.
-
-1. **On the host:** select the VM, open the tab **Direct from the VM (no disk)**, choose the target folder, click **Start receiving**
-2. **Inside the VM:** copy `VmTransferDisk.exe` into the VM (e.g. with the transfer disk) and start it. Without Hyper-V it opens the **guest window** automatically.
-3. Add files or folders, optionally a subfolder, click **Send to host**. The files arrive in the target folder on the host right away.
-
-Requires Windows Server 2016 / Windows 10 or newer on the host and in the VM. For security, the VM can only write into the target folder chosen on the host, and only while receiving is running. Connections from other VMs are rejected. For Linux VMs, use the transfer disk.
+**Keep VHDX file:** the VHDX stays on the host after detaching. The next transfer to the same VM automatically uses a new file name (`Transfer_<VM>_2.vhdx`, …). To get the contents of a kept VHDX later or to delete it, choose it with **…** and click **Detach from VM**.
 
 ## Command line
 
@@ -73,8 +58,7 @@ Requires Windows Server 2016 / Windows 10 or newer on the host and in the VM. Fo
 # Detach and delete the VHDX
 .\VmTransferDisk.ps1 -VMName SRV01 -Detach
 
-# Get data out of the VM: attach an empty 20 GB disk, copy the data onto it inside the VM, then
-.\VmTransferDisk.ps1 -VMName SRV01 -SizeGB 20
+# Detach and copy the contents back (into D:\FromVM\Transfer)
 .\VmTransferDisk.ps1 -VMName SRV01 -Detach -CopyBackTo D:\FromVM
 ```
 
@@ -89,13 +73,11 @@ Without the Hyper-V module the script switches to fallback mode via WMI automati
 | `VmTransferDisk.ps1` | Core logic, also usable from the command line |
 | `VmTransferDiskGui.ps1` | User interface (WPF) |
 | `HyperVBackend.psm1` | Hyper-V access: Hyper-V module or fallback mode via WMI |
-| `DirectTransfer.psm1` | Direct transfer VM → host over Hyper-V sockets |
 | `Localization.psm1` | All texts in English and German |
 | `Build.ps1` | Builds `VmTransferDisk.exe` (PS2EXE, including the icon) |
 | `icon.ico` | Program icon |
 | `tests/Test-Ui.ps1` | UI smoke test, run by GitHub Actions after every build (no release if it fails) |
 | `tests/Test-CopyBack.ps1` | Copy-back test with a real VHDX, also run after every build |
-| `tests/Test-Direct.ps1` | Direct transfer test (path checks, protocol, real Hyper-V socket over loopback) |
 
 ## Build it yourself
 
