@@ -1,7 +1,12 @@
 # VM Transfer Disk
 
-**Dateien in eine Hyper-V-VM kopieren, ohne Netzwerk.**
-Ein virtueller USB-Stick für Hyper-V: Das Tool legt eine temporäre VHDX an, kopiert deine Dateien darauf und hängt sie an die VM. Danach hängt es die Disk wieder ab, kopiert den Inhalt auf Wunsch zurück auf den Host und löscht die VHDX.
+**Dateien in eine Hyper-V-VM kopieren und wieder heraus, ohne Netzwerk.**
+Ein virtueller USB-Stick für Hyper-V. Beide Richtungen gehen:
+
+- **Host → VM:** Das Tool legt eine temporäre VHDX an, kopiert deine Dateien darauf und hängt sie an die VM.
+- **VM → Host:** In der VM kopierst du Dateien auf die angehängte Disk. Beim Abhängen kopiert das Tool sie in einen Ordner **Transfer** auf dem Host.
+
+Danach hängt es die Disk ab und löscht die VHDX (oder behält sie auf Wunsch). Siehe [Benutzung](#benutzung).
 
 [English](README.md) | **Deutsch**
 
